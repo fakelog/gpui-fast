@@ -11,7 +11,7 @@ pub(crate) enum SerialKind {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) struct Serial(u32);
+pub(crate) struct Serial(pub(crate) u32);
 
 impl Serial {
     pub(super) fn as_raw(self) -> u32 {
@@ -36,16 +36,16 @@ pub(crate) struct ActivationContext {
 }
 
 #[derive(Debug)]
-struct Press {
-    serial: Serial,
-    focused_surface: Option<wl_surface::WlSurface>,
+pub(crate) struct Press {
+    pub(crate) serial: Serial,
+    pub(crate) focused_surface: Option<wl_surface::WlSurface>,
 }
 
 #[derive(Debug)]
 /// Helper for tracking of different serial kinds.
 pub(crate) struct SerialTracker {
     serials: FxHashMap<SerialKind, Serial>,
-    latest_press: Option<Press>,
+    pub(crate) latest_press: Option<Press>,
 }
 
 impl SerialTracker {

@@ -26,3 +26,6 @@ pub(crate) mod x11_pointer_exit;
 pub(crate) mod x11_scale;
 #[cfg(feature = "x11")]
 pub(crate) mod xim;
+
+#[cfg(feature = "wayland")]
+pub(crate) mod wayland_toplevel_extensions;

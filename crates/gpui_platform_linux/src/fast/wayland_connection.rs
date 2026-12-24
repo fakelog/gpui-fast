@@ -37,6 +37,7 @@ pub(crate) fn dispatch_pending<State>(
     state: &mut State,
 ) -> Result<usize, DispatchError> {
     let dispatched = queue.dispatch_pending(state)?;
+    let dispatched = dispatched.saturating_add(super::wayland_toplevel_extensions::dispatch_pending(connection));
     match connection.backend().last_error() {
         Some(error) => Err(DispatchError::Backend(error)),
         None => Ok(dispatched),

@@ -361,7 +361,7 @@ pub(crate) struct Output {
 }
 
 pub(crate) struct WaylandClientState {
-    serial_tracker: SerialTracker,
+    pub(crate) serial_tracker: SerialTracker,
     globals: Globals,
     pub(super) gpu_context: GpuContext,
     pub(super) compositor_gpu: Option<CompositorGpuHint>,
@@ -410,7 +410,7 @@ pub(crate) struct WaylandClientState {
     enter_token: Option<()>,
     button_pressed: Option<MouseButton>,
     mouse_focused_window: Option<WaylandWindowStatePtr>,
-    keyboard_focused_window: Option<WaylandWindowStatePtr>,
+    pub(crate) keyboard_focused_window: Option<WaylandWindowStatePtr>,
     loop_handle: LoopHandle<'static, ()>,
     cursor_style: Option<CursorStyle>,
     cursor_hidden_window: Option<WaylandWindowStatePtr>,
@@ -606,7 +606,7 @@ impl WaylandClientStatePtr {
     }
 
     /// Returns the client, or `None` if it was dropped, for example by a switch to headless mode.
-    pub(super) fn try_get_client(&self) -> Option<Rc<RefCell<WaylandClientState>>> {
+    pub(crate) fn try_get_client(&self) -> Option<Rc<RefCell<WaylandClientState>>> {
         self.0.upgrade()
     }
 

@@ -120,6 +120,7 @@ pub(crate) struct WaylandWindowState {
     /// mustn't outlive the window, which a display mode switch relies on.
     pub(crate) renderer: Option<WgpuRenderer>,
     pub(crate) fast_composition: crate::fast::composition::wayland::Composition,
+    fast_toplevel_extensions: crate::fast::wayland_toplevel_extensions::ToplevelExtensions,
     bounds: Bounds<Pixels>,
     scale: f32,
     input_handler: Option<PlatformInputHandler>,
@@ -652,6 +653,7 @@ impl WaylandWindowState {
         }
 
         Ok(Self {
+            fast_toplevel_extensions: crate::fast::wayland_toplevel_extensions::ToplevelExtensions::for_window(&surface, surface_state.toplevel(), &client),
             fast_composition: crate::fast::composition::wayland::Composition::new(
                 &globals,
                 &client,
@@ -802,6 +804,7 @@ impl Drop for WaylandWindow {
 
         let client = state.client.clone();
 
+        crate::fast::wayland_toplevel_extensions::ToplevelExtensions::close(&mut state.fast_toplevel_extensions);
         crate::fast::composition::wayland::Composition::destroy(&state.fast_composition);
         state.renderer.take();
 
