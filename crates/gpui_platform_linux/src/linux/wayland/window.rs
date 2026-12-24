@@ -653,7 +653,7 @@ impl WaylandWindowState {
         }
 
         Ok(Self {
-            fast_toplevel_extensions: crate::fast::wayland_toplevel_extensions::ToplevelExtensions::for_window(&surface, surface_state.toplevel(), &client),
+            fast_toplevel_extensions: crate::fast::wayland_toplevel_extensions::ToplevelExtensions::for_window(&surface, surface_state.toplevel(), Rc::clone(&globals.fast_registry), &client),
             fast_composition: crate::fast::composition::wayland::Composition::new(
                 &globals,
                 &client,

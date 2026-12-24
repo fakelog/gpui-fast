@@ -241,6 +241,7 @@ pub(crate) fn take_wayland_socket_from_environment() -> Option<UnixStream> {
 
 #[derive(Clone)]
 pub(crate) struct Globals {
+    pub(crate) fast_registry: Rc<GlobalList>,
     pub(crate) qh: QueueHandle<WaylandClientStatePtr>,
     pub(crate) activation: Option<xdg_activation_v1::XdgActivationV1>,
     pub(crate) compositor: wl_compositor::WlCompositor,
@@ -317,6 +318,7 @@ impl Globals {
             gesture_manager: globals.bind(&qh, 1..=3, ()).ok(),
             dialog: globals.bind(&qh, dialog_v..=dialog_v, ()).ok(),
             system_bell: globals.bind(&qh, 1..=1, ()).ok(),
+            fast_registry: Rc::new(globals),
             executor,
             qh,
             frame_ping,

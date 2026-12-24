@@ -10,13 +10,14 @@ use std::{
 };
 
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle, RawDisplayHandle, RawWindowHandle};
-use wayland_client::{Connection, Proxy, protocol::wl_surface::WlSurface};
+use wayland_client::{Connection, Proxy, globals::GlobalList, protocol::wl_surface::WlSurface};
 use wayland_protocols::xdg::shell::client::xdg_toplevel::XdgToplevel;
 
 type Key = (usize, usize);
 type Poll = Rc<RefCell<Box<dyn FnMut() -> usize>>>;
 struct Host {
     connection: Connection,
+    registry: Rc<GlobalList>,
     surface: WlSurface,
     toplevel: XdgToplevel,
     resources: RefCell<Vec<Poll>>,
@@ -67,13 +68,16 @@ pub fn note_wayland_toplevel_activation(
 }
 /// Attach an extension to a live GPUI native xdg_toplevel. Returns None for
 /// an unsupported window or compositor capability. The factory must only
-/// create extension objects, not destroy or reassign the role of either
-/// supplied object. Dispatch is nonblocking and is called on the UI thread;
+/// create extension objects against the already populated registry and its own
+/// event queue, not read the connection, roundtrip, or destroy/reassign roles.
+/// A second registry roundtrip can drain the initial xdg_surface.configure
+/// into the host queue without waking its calloop source.
+/// Dispatch is nonblocking and is called on the UI thread;
 /// callbacks should queue application actions rather than reenter native
 /// window teardown. No window/display pointer is adopted from the caller.
 pub fn attach_wayland_toplevel_extension<T: 'static>(
     window: &(impl HasWindowHandle + HasDisplayHandle),
-    setup: impl FnOnce(&Connection, &WlSurface, &XdgToplevel) -> anyhow::Result<Option<T>>,
+    setup: impl FnOnce(&Connection, &GlobalList, &WlSurface, &XdgToplevel) -> anyhow::Result<Option<T>>,
     mut dispatch: impl FnMut(&mut T) -> anyhow::Result<usize> + 'static,
 ) -> anyhow::Result<Option<WaylandToplevelExtension<T>>> {
     let Some((key, host)) = find_host(window) else {
@@ -82,10 +86,16 @@ pub fn attach_wayland_toplevel_extension<T: 'static>(
     if !host.surface.is_alive() || !host.toplevel.is_alive() {
         return Ok(None);
     }
-    let Some(value) = setup(&host.connection, &host.surface, &host.toplevel)? else {
+    let Some(value) = setup(
+        &host.connection,
+        &host.registry,
+        &host.surface,
+        &host.toplevel,
+    )?
+    else {
         return Ok(None);
     };
-    // The setup may drive a registry roundtrip. Recheck ownership before storing.
+    // Keep the resource tied to the same live toplevel even if setup reentered.
     if !LIVE.with(|live| {
         live.borrow()
             .get(&key)
@@ -130,11 +140,12 @@ impl ToplevelExtensions {
     pub(crate) fn for_window(
         surface: &WlSurface,
         toplevel: Option<&XdgToplevel>,
+        registry: Rc<GlobalList>,
         client: &crate::linux::WaylandClientStatePtr,
     ) -> Self {
         let client = client.clone();
         let focused_surface = surface.clone();
-        Self::new(surface, toplevel, move |serial| {
+        Self::new(surface, toplevel, registry, move |serial| {
             let Some(client) = client.try_get_client() else {
                 return false;
             };
@@ -158,6 +169,7 @@ impl ToplevelExtensions {
     fn new(
         surface: &WlSurface,
         toplevel: Option<&XdgToplevel>,
+        registry: Rc<GlobalList>,
         activate: impl Fn(u32) -> bool + 'static,
     ) -> Self {
         let (Some(backend), Some(toplevel)) = (surface.backend().upgrade(), toplevel) else {
@@ -172,6 +184,7 @@ impl ToplevelExtensions {
         );
         let host = Rc::new(Host {
             connection: Connection::from_backend(backend),
+            registry,
             surface: surface.clone(),
             toplevel: toplevel.clone(),
             resources: RefCell::new(Vec::new()),
@@ -240,21 +253,51 @@ mod tests {
     };
     use raw_window_handle::{HasDisplayHandle, HasWindowHandle, RawDisplayHandle, RawWindowHandle};
     use std::{cell::Cell, rc::Rc};
-    use std::{io::Write, os::unix::net::UnixStream, ptr::NonNull, time::Duration};
+    use std::{
+        io::{Read, Write},
+        os::unix::net::UnixStream,
+        ptr::NonNull,
+        thread,
+        time::Duration,
+    };
     use wayland_client::protocol::wl_surface::WlSurface;
     use wayland_client::{Connection, Proxy};
     use wayland_client::{
         Dispatch, EventQueue, QueueHandle,
+        globals::{GlobalListContents, registry_queue_init},
         protocol::{wl_callback, wl_compositor, wl_registry},
     };
     use wayland_protocols::xdg::shell::client::xdg_toplevel::XdgToplevel;
     use wayland_protocols::xdg::shell::client::{xdg_surface, xdg_wm_base};
-    struct Main;
-    wayland_client::delegate_noop!(Main: ignore wl_registry::WlRegistry);
+    struct Main(Rc<Cell<Option<u32>>>);
+    impl Dispatch<wl_registry::WlRegistry, GlobalListContents> for Main {
+        fn event(
+            _: &mut Self,
+            _: &wl_registry::WlRegistry,
+            _: wl_registry::Event,
+            _: &GlobalListContents,
+            _: &Connection,
+            _: &QueueHandle<Self>,
+        ) {
+        }
+    }
     wayland_client::delegate_noop!(Main: ignore wl_compositor::WlCompositor);
     wayland_client::delegate_noop!(Main: ignore WlSurface);
     wayland_client::delegate_noop!(Main: ignore xdg_wm_base::XdgWmBase);
-    wayland_client::delegate_noop!(Main: ignore xdg_surface::XdgSurface);
+    impl Dispatch<xdg_surface::XdgSurface, ()> for Main {
+        fn event(
+            s: &mut Self,
+            _: &xdg_surface::XdgSurface,
+            event: xdg_surface::Event,
+            _: &(),
+            _: &Connection,
+            _: &QueueHandle<Self>,
+        ) {
+            if let xdg_surface::Event::Configure { serial } = event {
+                s.0.set(Some(serial));
+            }
+        }
+    }
     wayland_client::delegate_noop!(Main: ignore XdgToplevel);
 
     struct Native<'a> {
@@ -309,9 +352,35 @@ mod tests {
     fn guest_only_wire_event_and_owned_lifetime() {
         let (socket, mut server) = UnixStream::pair().unwrap();
         let connection = Connection::from_socket(socket).unwrap();
-        let queue = connection.new_event_queue::<Main>();
+        let mut initial_peer = server.try_clone().unwrap();
+        initial_peer
+            .set_read_timeout(Some(Duration::from_secs(2)))
+            .unwrap();
+        let init = thread::spawn(move || {
+            // get_registry and sync (12 bytes each) from the host's only registry roundtrip.
+            let mut requests = [0u8; 24];
+            initial_peer.read_exact(&mut requests).unwrap();
+            let word = |at| u32::from_ne_bytes(requests[at..at + 4].try_into().unwrap());
+            assert_eq!(word(0), 1);
+            assert_eq!(word(4), (12 << 16) | 1);
+            assert_eq!(word(12), 1);
+            assert_eq!(word(16), 12 << 16);
+            let cb = word(20);
+            let reply = [cb, 12u32 << 16, 1, 1, (12u32 << 16) | 1, cb];
+            initial_peer
+                .write_all(
+                    &reply
+                        .into_iter()
+                        .flat_map(u32::to_ne_bytes)
+                        .collect::<Vec<_>>(),
+                )
+                .unwrap();
+        });
+        let (globals, queue) = registry_queue_init::<Main>(&connection).unwrap();
+        init.join().unwrap();
+        let globals = Rc::new(globals);
         let qh = queue.handle();
-        let registry = connection.display().get_registry(&qh, ());
+        let registry = globals.registry();
         // The fake endpoint receives genuine client requests. No host devices,
         // second event loop or compositor privilege is involved.
         let compositor: wl_compositor::WlCompositor = registry.bind(1, 4, &qh, ());
@@ -321,10 +390,11 @@ mod tests {
         let toplevel = xdg.get_toplevel(&qh, ());
         let last = Rc::new(Cell::new(0));
         let record = last.clone();
-        let mut owner = ToplevelExtensions::new(&surface, Some(&toplevel), move |serial| {
-            record.set(serial);
-            true
-        });
+        let mut owner =
+            ToplevelExtensions::new(&surface, Some(&toplevel), globals.clone(), move |serial| {
+                record.set(serial);
+                true
+            });
         let native = Native {
             connection: &connection,
             surface: &surface,
@@ -335,7 +405,7 @@ mod tests {
             surface: &not_registered,
         };
         assert!(
-            attach_wayland_toplevel_extension(&wrong, |_, _, _| Ok(Some(())), |_| Ok(0))
+            attach_wayland_toplevel_extension(&wrong, |_, _, _, _| Ok(Some(())), |_| Ok(0))
                 .unwrap()
                 .is_none()
         );
@@ -344,7 +414,8 @@ mod tests {
         let callback_id = Rc::new(Cell::new(0));
         let handle = attach_wayland_toplevel_extension(
             &native,
-            |conn, s, t| {
+            |conn, registry, s, t| {
+                assert_eq!(registry.registry().id(), globals.registry().id());
                 assert_eq!(s.id(), surface.id());
                 assert_eq!(t.id(), toplevel.id());
                 assert_eq!(
@@ -366,7 +437,16 @@ mod tests {
         .unwrap();
         assert!(handle.with_mut(|_| ()).is_some());
         connection.flush().unwrap();
-        let words = [callback_id.get(), 12u32 << 16, 73];
+        // The configure is a real event for the host queue, not the guest.
+        let configured = Rc::new(Cell::new(None));
+        let words = [
+            xdg.id().protocol_id(),
+            12u32 << 16,
+            41,
+            callback_id.get(),
+            12u32 << 16,
+            73,
+        ];
         server
             .write_all(
                 &words
@@ -380,7 +460,7 @@ mod tests {
             &event_loop.handle(),
             connection.clone(),
             queue,
-            Main,
+            Main(configured.clone()),
         )
         .unwrap();
         for _ in 0..30 {
@@ -396,6 +476,11 @@ mod tests {
             1,
             "a guest-only event must wake the existing native event loop"
         );
+        assert_eq!(
+            configured.get(),
+            Some(41),
+            "the initial configure must reach the host queue"
+        );
         assert!(!note_wayland_toplevel_activation(&native, 0));
         assert!(!note_wayland_toplevel_activation(&wrong, 77));
         assert!(note_wayland_toplevel_activation(&native, 77));
@@ -405,7 +490,7 @@ mod tests {
         assert!(dropped.get());
         assert!(handle.with_mut(|_| ()).is_none());
         assert!(
-            attach_wayland_toplevel_extension(&native, |_, _, _| Ok(Some(())), |_| Ok(0))
+            attach_wayland_toplevel_extension(&native, |_, _, _, _| Ok(Some(())), |_| Ok(0))
                 .unwrap()
                 .is_none()
         );
