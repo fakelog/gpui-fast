@@ -69,7 +69,9 @@ pub enum FramePresentationOutcome {
     Discarded,
     /// This rendering path cannot provide presentation feedback.
     Unavailable,
-    /// The frame was not submitted or its surface/connection stopped being current.
+    /// Local tracking ended without an attributable result (for example, a
+    /// superseded frame, an ambiguous commit, or a retired surface). This
+    /// does not assert that the display server discarded the frame.
     Cancelled,
 }
 

@@ -5190,7 +5190,9 @@ impl Window {
 
     /// While authoring a frame, observe its submission to this window's own
     /// surface. Call from the root view's render or from prepaint/paint.
-    /// A receipt is not a visibility test for an individual widget or popup.
+    /// This assumes GPUI owns commits to this surface. Do not independently
+    /// attach or commit buffers using its raw window handle. The receipt
+    /// does not establish visibility of an individual widget or child popup.
     pub fn frame_presentation(
         &mut self,
     ) -> Result<crate::FramePresentation, crate::FramePresentationError> {
