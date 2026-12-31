@@ -1072,6 +1072,7 @@ pub(crate) struct Frame {
     pub(crate) mouse_listeners: Vec<Option<AnyMouseListener>>,
     pub(crate) dispatch_tree: DispatchTree,
     pub(crate) scene: Scene,
+    pub(crate) presentation: Option<crate::FramePresentationRequest>,
     pub(crate) fast_composition_starts: crate::fast::composition::SurfaceStarts,
     pub(crate) fast_composition_input: crate::fast::composition::SurfaceInput,
     pub(crate) hitboxes: Vec<Hitbox>,
@@ -1135,6 +1136,7 @@ impl Frame {
             mouse_listeners: Vec::new(),
             dispatch_tree,
             scene: Scene::default(),
+            presentation: None,
             fast_composition_starts: crate::fast::composition::SurfaceStarts::default(),
             fast_composition_input: crate::fast::composition::SurfaceInput::default(),
             hitboxes: Vec::new(),
@@ -1166,6 +1168,7 @@ impl Frame {
         self.mouse_listeners.clear();
         self.dispatch_tree.clear();
         self.scene.clear();
+        self.presentation = None;
         crate::fast::composition::SurfaceStarts::clear(&mut self.fast_composition_starts);
         self.input_handlers.clear();
         self.tooltip_requests.clear();
@@ -5180,6 +5183,32 @@ impl Window {
         result
     }
 
+    /// The window's current native surface incarnation, if feedback is supported.
+    pub fn presentation_surface(&self) -> Option<crate::PresentationSurface> {
+        self.platform_window.presentation_surface()
+    }
+
+    /// While authoring a frame, observe its submission to this window's own
+    /// surface. Call from the root view's render or from prepaint/paint.
+    /// A receipt is not a visibility test for an individual widget or popup.
+    pub fn frame_presentation(
+        &mut self,
+    ) -> Result<crate::FramePresentation, crate::FramePresentationError> {
+        if !matches!(
+            self.invalidator.inner.borrow().draw_phase,
+            DrawPhase::Prepaint | DrawPhase::Paint
+        ) {
+            return Err(crate::FramePresentationError::NotDrawing);
+        }
+        let surface = self
+            .presentation_surface()
+            .ok_or(crate::FramePresentationError::Unsupported)?;
+        Ok(crate::FramePresentationRequest::observe(
+            &mut self.next_frame.presentation,
+            surface,
+        ))
+    }
+
     /// Perform prepaint on child elements in a "retryable" manner, so that any side effects
     /// of prepaints can be discarded before prepainting again. This is used to support autoscroll
     /// where we need to prepaint children to detect the autoscroll bounds, then adjust the
@@ -5189,9 +5218,15 @@ impl Window {
         self.invalidator.debug_assert_prepaint();
         let index = self.prepaint_index();
         let a11y = crate::fast::a11y::checkpoint(self);
+        let observers = self
+            .next_frame
+            .presentation
+            .as_ref()
+            .map_or(0, crate::FramePresentationRequest::count);
         let result = f(self);
         if result.is_err() {
             crate::fast::a11y::rollback(self, a11y, index.fast_a11y_index);
+            crate::FramePresentationRequest::rollback(&mut self.next_frame.presentation, observers);
             self.next_frame.hitboxes.truncate(index.hitboxes_index);
             self.next_frame
                 .tooltip_requests
@@ -10466,6 +10501,47 @@ mod tests {
         );
         assert!(test_window.simulate_scheduled_frame());
         assert!(!test_window.frame_scheduled());
+    }
+
+    #[gpui::test]
+    fn a_superseded_scene_and_an_untracked_draw_never_confirm_presentation(
+        cx: &mut TestAppContext,
+    ) {
+        use crate::{
+            FramePresentationError, FramePresentationOutcome, FramePresentationRequest,
+            PresentationSurfaceOwner,
+        };
+        use futures::FutureExt as _;
+
+        let handle = cx.add_window(|_, _| Empty);
+        cx.update_window(handle.into(), |_, window, cx| {
+            assert!(matches!(
+                window.frame_presentation(),
+                Err(FramePresentationError::NotDrawing)
+            ));
+            let owner = PresentationSurfaceOwner::new();
+            let stale = FramePresentationRequest::observe(
+                &mut window.rendered_frame.presentation,
+                owner.surface(),
+            );
+            window.draw(cx).clear(cx);
+            assert_eq!(
+                stale.now_or_never(),
+                Some(FramePresentationOutcome::Cancelled)
+            );
+            let current = FramePresentationRequest::observe(
+                &mut window.rendered_frame.presentation,
+                owner.surface(),
+            );
+            // The mock platform has no presentation protocol. A successful draw
+            // through the default hook is explicitly not positive evidence.
+            window.present();
+            assert_eq!(
+                current.now_or_never(),
+                Some(FramePresentationOutcome::Unavailable)
+            );
+        })
+        .unwrap();
     }
 
     #[gpui::test]

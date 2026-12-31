@@ -2,6 +2,7 @@ mod app_menu;
 mod keyboard;
 mod keystroke;
 mod platform_info;
+mod presentation;
 
 #[cfg(all(any(target_os = "linux", target_os = "freebsd"), feature = "wayland"))]
 #[expect(missing_docs)]
@@ -68,6 +69,7 @@ use uuid::Uuid;
 pub use app_menu::*;
 pub use keyboard::*;
 pub use keystroke::*;
+pub use presentation::*;
 
 /// Whether the platform is presenting a window's frames.
 ///
@@ -1331,6 +1333,25 @@ pub trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
     }
     fn on_appearance_changed(&self, callback: Box<dyn FnMut()>);
     fn on_button_layout_changed(&self, _callback: Box<dyn FnMut()>) {}
+    /// Current native surface incarnation, if presentation feedback is available.
+    fn presentation_surface(&self) -> Option<PresentationSurface> {
+        None
+    }
+    /// Draw this scene normally and report evidence only for its own submission.
+    fn draw_with_presentation(&self, scene: &Scene, request: FramePresentationRequest) {
+        request.complete(FramePresentationOutcome::Unavailable);
+        self.draw(scene);
+    }
+    /// Like `draw_with_presentation`, for a scene split across platform surfaces.
+    /// The receipt refers only to the window surface's commit.
+    fn draw_composed_with_presentation(
+        &self,
+        scene: crate::fast::composition::ComposedScene<'_>,
+        request: FramePresentationRequest,
+    ) {
+        request.complete(FramePresentationOutcome::Unavailable);
+        self.draw_composed(scene);
+    }
     fn draw(&self, scene: &Scene);
     fn draw_composed(&self, scene: crate::fast::composition::ComposedScene<'_>) {
         crate::fast::composition::draw_uncomposed(self, scene)

@@ -1518,6 +1518,7 @@ pub(crate) fn present(window: &mut Window) {
 
 /// Presents the frame on the window, leaving out the operations `popups`.
 fn present_window(window: &mut Window, popups: Option<&[Range<usize>]>) {
+    let feedback = window.rendered_frame.presentation.take();
     let state = window.fast_composition.0.clone();
     let splits = {
         let state = state.borrow();
@@ -1537,9 +1538,13 @@ fn present_window(window: &mut Window, popups: Option<&[Range<usize>]>) {
         } else {
             None
         };
-        window
-            .platform_window
-            .draw(ordered.as_ref().unwrap_or(&frame.scene));
+        let scene = ordered.as_ref().unwrap_or(&frame.scene);
+        match feedback {
+            Some(request) => window
+                .platform_window
+                .draw_with_presentation(scene, request),
+            None => window.platform_window.draw(scene),
+        }
         return;
     }
     synchronize_geometry(window);
@@ -1561,11 +1566,13 @@ fn present_window(window: &mut Window, popups: Option<&[Range<usize>]>) {
     if let Some(popups) = popups {
         crate::fast::beyond_window::present::leave_out(&mut layers, popups);
     }
-    window.platform_window.draw_composed(ComposedScene::new(
-        scene,
-        layers,
-        &window.rendered_frame.fast_composition_input,
-    ));
+    let scene = ComposedScene::new(scene, layers, &window.rendered_frame.fast_composition_input);
+    match feedback {
+        Some(request) => window
+            .platform_window
+            .draw_composed_with_presentation(scene, request),
+        None => window.platform_window.draw_composed(scene),
+    }
 }
 
 /// Visibility and ancestor clips come from the existing managed surface tree.
