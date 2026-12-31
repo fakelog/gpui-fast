@@ -5,6 +5,7 @@ use std::{
     fmt,
     future::Future,
     pin::Pin,
+    sync::Arc,
     task::{Context, Poll},
 };
 
@@ -121,6 +122,7 @@ impl Future for FramePresentation {
 pub struct FramePresentationRequest {
     surface: PresentationSurface,
     observers: Vec<oneshot::Sender<FramePresentationOutcome>>,
+    rollback_key: Option<Arc<()>>,
 }
 
 impl FramePresentationRequest {
@@ -154,6 +156,7 @@ impl FrameFeedback {
             .get_or_insert_with(|| FramePresentationRequest {
                 surface: surface.clone(),
                 observers: Vec::new(),
+                rollback_key: None,
             })
             .observers
             .push(send);
@@ -172,26 +175,37 @@ impl FrameFeedback {
         self.0 = None;
     }
 
-    fn rollback(&mut self, count: usize) {
-        if count == 0 {
-            self.clear();
-        } else if let Some(request) = self.0.as_mut() {
+    fn checkpoint(&mut self) -> Checkpoint {
+        Checkpoint(self.0.as_mut().map(|request| {
+            // Allocate only when retryable prepaint has existing observers.
+            let key = request.rollback_key.get_or_insert_with(|| Arc::new(()));
+            (Arc::clone(key), request.observers.len())
+        }))
+    }
+
+    fn rollback(&mut self, checkpoint: Checkpoint) {
+        if let (Some(request), Some((key, count))) = (&mut self.0, checkpoint.0)
+            && request
+                .rollback_key
+                .as_ref()
+                .is_some_and(|current| Arc::ptr_eq(&key, current))
+        {
             request.observers.truncate(count);
+        } else {
+            // Never apply another submission's observer count to this slot.
+            self.clear();
         }
     }
 }
 
-pub(crate) fn checkpoint(window: &crate::Window) -> usize {
-    window
-        .next_frame
-        .fast_feedback
-        .0
-        .as_ref()
-        .map_or(0, |request| request.observers.len())
+pub(crate) struct Checkpoint(Option<(Arc<()>, usize)>);
+
+pub(crate) fn checkpoint(window: &mut crate::Window) -> Checkpoint {
+    window.next_frame.fast_feedback.checkpoint()
 }
 
-pub(crate) fn rollback(window: &mut crate::Window, count: usize) {
-    window.next_frame.fast_feedback.rollback(count);
+pub(crate) fn rollback(window: &mut crate::Window, checkpoint: Checkpoint) {
+    window.next_frame.fast_feedback.rollback(checkpoint);
 }
 
 impl crate::Window {
@@ -273,8 +287,9 @@ mod tests {
         let discarded_scene = frame.observe(owner.surface());
         drop(frame.take()); // Cleared unpublished Frame
         let kept = frame.observe(owner.surface());
+        let checkpoint = frame.checkpoint();
         let retry = frame.observe(owner.surface());
-        frame.rollback(1);
+        frame.rollback(checkpoint);
         frame
             .take()
             .unwrap()
@@ -316,6 +331,47 @@ mod tests {
             .take()
             .unwrap()
             .complete(FramePresentationOutcome::Presented { output: None });
+    }
+
+    #[gpui::test]
+    fn rollback_never_keeps_a_speculative_observer_for_a_replacement_surface(
+        cx: &mut TestAppContext,
+    ) {
+        let handle = cx.add_window(|_, _| Empty);
+        cx.update_window(handle.into(), |_, window, _cx| {
+            let old = PresentationSurfaceOwner::new();
+            let replacement = PresentationSurfaceOwner::new();
+            window
+                .invalidator
+                .set_phase(crate::window::DrawPhase::Prepaint);
+            // The original surface can even be offered again by a backend:
+            // the second slot still isn't the submission we checkpointed.
+            for return_to_old in [false, true] {
+                let committed = window.next_frame.fast_feedback.observe(old.surface());
+                let receipts = window
+                    .transact::<(), _>(|window| {
+                        let mut receipts = vec![
+                            window
+                                .next_frame
+                                .fast_feedback
+                                .observe(replacement.surface()),
+                        ];
+                        if return_to_old {
+                            receipts.push(window.next_frame.fast_feedback.observe(old.surface()));
+                        }
+                        Err(receipts)
+                    })
+                    .unwrap_err();
+                for receipt in std::iter::once(committed).chain(receipts) {
+                    assert_eq!(
+                        receipt.now_or_never(),
+                        Some(FramePresentationOutcome::Cancelled)
+                    );
+                }
+            }
+            window.invalidator.set_phase(crate::window::DrawPhase::None);
+        })
+        .unwrap();
     }
 
     #[gpui::test]
