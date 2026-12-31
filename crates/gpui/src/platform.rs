@@ -2,7 +2,6 @@ mod app_menu;
 mod keyboard;
 mod keystroke;
 mod platform_info;
-mod presentation;
 
 #[cfg(all(any(target_os = "linux", target_os = "freebsd"), feature = "wayland"))]
 #[expect(missing_docs)]
@@ -69,7 +68,6 @@ use uuid::Uuid;
 pub use app_menu::*;
 pub use keyboard::*;
 pub use keystroke::*;
-pub use presentation::*;
 
 /// Whether the platform is presenting a window's frames.
 ///
@@ -1333,24 +1331,24 @@ pub trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
     }
     fn on_appearance_changed(&self, callback: Box<dyn FnMut()>);
     fn on_button_layout_changed(&self, _callback: Box<dyn FnMut()>) {}
-    /// Current native surface incarnation, if presentation feedback is available.
-    fn presentation_surface(&self) -> Option<PresentationSurface> {
+    /// Current native surface incarnation, if feedback is supported.
+    #[doc(hidden)]
+    fn presentation_surface(&self) -> Option<crate::fast::presentation::PresentationSurface> {
         None
     }
-    /// Draw this scene normally and report evidence only for its own submission.
-    fn draw_with_presentation(&self, scene: &Scene, request: FramePresentationRequest) {
-        request.complete(FramePresentationOutcome::Unavailable);
-        self.draw(scene);
+    /// Draw this scene and report feedback only for its own submission.
+    #[doc(hidden)]
+    fn draw_with_presentation(&self, scene: &Scene, request: crate::FramePresentationRequest) {
+        crate::fast::presentation::draw_untracked(self, scene, request);
     }
-    /// Like `draw_with_presentation`, for a scene split across platform surfaces.
-    /// The receipt refers only to the window surface's commit.
+    /// Submit a split scene; a receipt can attest only to the window's own surface.
+    #[doc(hidden)]
     fn draw_composed_with_presentation(
         &self,
-        scene: crate::fast::composition::ComposedScene<'_>,
-        request: FramePresentationRequest,
+        scene: crate::ComposedScene<'_>,
+        request: crate::FramePresentationRequest,
     ) {
-        request.complete(FramePresentationOutcome::Unavailable);
-        self.draw_composed(scene);
+        crate::fast::presentation::draw_composed_untracked(self, scene, request);
     }
     fn draw(&self, scene: &Scene);
     fn draw_composed(&self, scene: crate::fast::composition::ComposedScene<'_>) {

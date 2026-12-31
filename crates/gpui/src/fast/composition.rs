@@ -1518,7 +1518,7 @@ pub(crate) fn present(window: &mut Window) {
 
 /// Presents the frame on the window, leaving out the operations `popups`.
 fn present_window(window: &mut Window, popups: Option<&[Range<usize>]>) {
-    let feedback = window.rendered_frame.presentation.take();
+    let feedback = window.rendered_frame.fast_feedback.take();
     let state = window.fast_composition.0.clone();
     let splits = {
         let state = state.borrow();

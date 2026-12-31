@@ -154,6 +154,13 @@ pub use keymap::*;
 pub use path_builder::*;
 pub(crate) use path_winding::*;
 pub use platform::*;
+
+pub use fast::presentation::{
+    FramePresentation, FramePresentationError, FramePresentationOutcome, PresentationSurface,
+};
+#[doc(hidden)]
+pub use fast::presentation::{FramePresentationRequest, PresentationSurfaceOwner};
+
 pub use profiler::*;
 pub use refineable::*;
 pub use scene::*;

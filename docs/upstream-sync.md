@@ -223,6 +223,17 @@ unchanged, and a new entry needs as good a reason.
   in `fast::rounded_clip_scene`; Metal, WGPU and Direct3D evaluate the clip
   stack directly without intermediate render targets.
 - `crates/gpui/Cargo.toml` names this repository and sets `publish = false`.
+- Proposed Lawn fork extension (not accepted upstream):
+  `Window::frame_presentation` registers a one-shot receipt
+  during authoring; `Window::presentation_surface` identifies the window's current
+  native surface incarnation. Upstream's draw and frame callbacks cannot establish
+  that a particular submission was displayed. `fast::presentation` exports
+  `FramePresentation`, `FramePresentationError`, `FramePresentationOutcome`
+  and `PresentationSurface`. Two hidden backend types and three defaulted
+  `PlatformWindow` hooks connect the Wayland backend without requiring other
+  platforms to report presentation. The renderer hooks
+  `supports_wayland_presentation_feedback` and `draw_with_before_present`
+  place Wayland requests before Vulkan WSI presents; neither is a display receipt.
 - Window composition, the API of
   [zed#62379](https://github.com/zed-industries/zed/pull/62379), which
   upstream closed without merging: native views drawn between a window's GPUI
