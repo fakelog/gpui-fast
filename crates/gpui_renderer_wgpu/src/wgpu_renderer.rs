@@ -225,7 +225,7 @@ pub(crate) struct WgpuRendererCore {
     is_bgr: bool,
     dual_source_blending: bool,
     transient_attachments: bool,
-    adapter_info: wgpu::AdapterInfo,
+    pub(crate) adapter_info: wgpu::AdapterInfo,
     depth_texture: Option<DepthTexture>,
     pub(crate) target_format: wgpu::TextureFormat, // read by crate::fast::frame
     max_texture_size: u32,
@@ -1154,24 +1154,7 @@ impl WgpuRenderer {
         self.max_texture_size
     }
 
-    /// On a Wayland surface, Vulkan WSI issues the buffer commit during the
-    /// present call. Do not assume that ordering for an unverified backend.
-    pub fn supports_wayland_presentation_feedback(&self) -> bool {
-        matches!(&self.state, RendererState::Ready { core, .. } if core.adapter_info.backend == wgpu::Backend::Vulkan)
-    }
-
-    pub fn draw(&mut self, scene: &Scene) -> bool {
-        self.draw_with_before_present(scene, || {})
-    }
-
-    /// Run `before_present` after a frame is rendered and immediately before the
-    /// WSI present call, so callers can queue double-buffered Wayland state.
-    /// Neither the hook nor a `true` return confirms compositor presentation.
-    pub fn draw_with_before_present(
-        &mut self,
-        scene: &Scene,
-        before_present: impl FnOnce(),
-    ) -> bool {
+    pub(crate) fn draw_fast(&mut self, scene: &Scene, fast_before_present: impl FnOnce()) -> bool {
         #[cfg(target_family = "wasm")]
         if self.device_lost() {
             if matches!(self.state, RendererState::Ready { .. }) {
@@ -1254,8 +1237,7 @@ impl WgpuRenderer {
             return false;
         }
 
-        before_present();
-        core.resources.queue.present(frame);
+        crate::fast::presentation::present(&core.resources.queue, frame, fast_before_present);
         #[cfg(not(target_family = "wasm"))]
         if core.atlas.take_dropped_textures() {
             core.atlas.schedule_reclaim_poll();
