@@ -102,7 +102,7 @@ impl<R, Id: Eq> Pending<R, Id> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{MAX_FEEDBACK, Pending};
 
     #[test]
     fn out_of_order_terminal_events_take_only_their_own_submission() {

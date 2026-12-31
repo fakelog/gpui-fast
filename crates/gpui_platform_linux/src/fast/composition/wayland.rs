@@ -681,7 +681,7 @@ pub(crate) fn draw_composed(
     let Some(base_surface) = composition.base_surface else {
         drop(composition_ref);
         drop(state);
-        window.draw_scene(scene.scene(), request);
+        crate::fast::wayland_presentation::draw_scene(window, scene.scene(), request);
         return;
     };
 
@@ -771,7 +771,7 @@ pub(crate) fn draw_composed(
     drop(composition_ref);
     // A root receipt cannot attest content on independent child surfaces.
     // Preserve split rendering; do not credit the whole composition to its root.
-    window.draw_scene(base_scene.as_scene(), None);
+    crate::fast::wayland_presentation::draw_scene(window, base_scene.as_scene(), None);
     if let Some(request) = request {
         request.complete(gpui::FramePresentationOutcome::Unavailable);
     }

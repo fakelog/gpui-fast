@@ -47,7 +47,6 @@ use wayland_protocols::ext::background_effect::v1::client::{
 use wayland_protocols::wp::pointer_gestures::zv1::client::{
     zwp_pointer_gesture_pinch_v1, zwp_pointer_gestures_v1,
 };
-use wayland_protocols::wp::presentation_time::client::{wp_presentation, wp_presentation_feedback};
 use wayland_protocols::wp::primary_selection::zv1::client::zwp_primary_selection_offer_v1::{
     self, ZwpPrimarySelectionOfferV1,
 };
@@ -243,7 +242,7 @@ pub(crate) fn take_wayland_socket_from_environment() -> Option<UnixStream> {
 #[derive(Clone)]
 pub(crate) struct Globals {
     pub(crate) qh: QueueHandle<WaylandClientStatePtr>,
-    pub(super) presentation: Option<wp_presentation::WpPresentation>,
+    pub(crate) fast_presentation: Option<crate::fast::wayland_presentation::Manager>,
     pub(crate) activation: Option<xdg_activation_v1::XdgActivationV1>,
     pub(crate) compositor: wl_compositor::WlCompositor,
     pub(crate) fast_subcompositor:
@@ -281,7 +280,7 @@ impl Globals {
     ) -> anyhow::Result<Self> {
         let dialog_v = XdgWmDialogV1::interface().version;
         Ok(Globals {
-            presentation: globals.bind(&qh, 1..=1, ()).ok(),
+            fast_presentation: crate::fast::wayland_presentation::bind(globals, &qh),
             activation: globals.bind(&qh, 1..=1, ()).ok(),
             compositor: globals
                 .bind(
@@ -383,14 +382,14 @@ pub(crate) struct WaylandClientState {
     composing: bool,
     last_ime_cursor_rectangle: Option<ImeCursorRectangle>,
     // Surface to Window mapping
-    windows: FxHashMap<ObjectId, WaylandWindowStatePtr>,
+    pub(crate) windows: FxHashMap<ObjectId, WaylandWindowStatePtr>,
     pub(crate) fast_composition_input_surfaces: crate::fast::composition::wayland::InputSurfaces,
     // Output to scale mapping
-    outputs: FxHashMap<ObjectId, Output>,
+    pub(crate) outputs: FxHashMap<ObjectId, Output>,
     // Kept after each `done`, since outputs only resend the properties that
     // changed before the next one.
     in_progress_outputs: FxHashMap<ObjectId, InProgressOutput>,
-    wl_outputs: FxHashMap<ObjectId, wl_output::WlOutput>,
+    pub(crate) wl_outputs: FxHashMap<ObjectId, wl_output::WlOutput>,
     // Registry global names of the outputs, for `global_remove`.
     output_globals: FxHashMap<u32, ObjectId>,
     keyboard_layout: LinuxKeyboardLayout,
@@ -609,7 +608,7 @@ impl WaylandClientStatePtr {
     }
 
     /// Returns the client, or `None` if it was dropped, for example by a switch to headless mode.
-    pub(super) fn try_get_client(&self) -> Option<Rc<RefCell<WaylandClientState>>> {
+    pub(crate) fn try_get_client(&self) -> Option<Rc<RefCell<WaylandClientState>>> {
         self.0.upgrade()
     }
 
@@ -1696,61 +1695,11 @@ delegate_noop!(WaylandClientStatePtr: ignore zwp_text_input_manager_v3::ZwpTextI
 delegate_noop!(WaylandClientStatePtr: ignore org_kde_kwin_blur::OrgKdeKwinBlur);
 delegate_noop!(WaylandClientStatePtr: ignore wp_viewporter::WpViewporter);
 delegate_noop!(WaylandClientStatePtr: ignore wp_viewport::WpViewport);
-// We expose no timestamps; the presentation clock_id is intentionally unused.
-delegate_noop!(WaylandClientStatePtr: ignore wp_presentation::WpPresentation);
-
-impl Dispatch<wp_presentation_feedback::WpPresentationFeedback, super::presentation::FeedbackTag>
-    for WaylandClientStatePtr
-{
-    fn event(
-        this: &mut Self,
-        _: &wp_presentation_feedback::WpPresentationFeedback,
-        event: wp_presentation_feedback::Event,
-        tag: &super::presentation::FeedbackTag,
-        _: &Connection,
-        _: &QueueHandle<Self>,
-    ) {
-        let Some(client) = this.try_get_client() else {
-            return;
-        };
-        let state = client.borrow();
-        // ObjectId carries the backend generation; a recycled protocol id
-        // cannot route feedback to a replacement surface.
-        let Some(window) = state.windows.get(&tag.surface).cloned() else {
-            return;
-        };
-        use wp_presentation_feedback::Event;
-        let presented = match event {
-            Event::SyncOutput { output } => {
-                let id = output.id();
-                window.feedback_sync_output(
-                    tag.submission,
-                    state.wl_outputs.contains_key(&id).then_some(id),
-                );
-                return;
-            }
-            Event::Presented { .. } => true,
-            Event::Discarded => false,
-            _ => return,
-        };
-        if let Some((request, output)) = window.take_feedback(tag.submission) {
-            let output = output
-                .filter(|id| state.outputs.contains_key(id))
-                .map(|id| gpui::DisplayId::new(id.protocol_id() as u64));
-            drop(state);
-            request.complete(if presented {
-                gpui::FramePresentationOutcome::Presented { output }
-            } else {
-                gpui::FramePresentationOutcome::Discarded
-            });
-        }
-    }
-}
 
 impl Dispatch<WlCallback, ObjectId> for WaylandClientStatePtr {
     fn event(
         state: &mut WaylandClientStatePtr,
-        callback: &wl_callback::WlCallback,
+        fast_callback: &wl_callback::WlCallback,
         event: wl_callback::Event,
         surface_id: &ObjectId,
         _: &Connection,
@@ -1766,7 +1715,8 @@ impl Dispatch<WlCallback, ObjectId> for WaylandClientStatePtr {
         // The callback's timestamp uses a clock the protocol leaves unspecified,
         // so frame timing measures from receipt, as the other platforms do.
         if let wl_callback::Event::Done { .. } = event {
-            window.frame_callback_fired(&callback.id(), PlatformFrameSignal::capture(Instant::now));
+            crate::fast::wayland_presentation::callback_done(&window, &Proxy::id(fast_callback));
+            window.frame_callback_fired(PlatformFrameSignal::capture(Instant::now));
         }
     }
 }
