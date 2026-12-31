@@ -74,7 +74,10 @@ impl<R, Id: Eq> Pending<R, Id> {
     pub(crate) fn sync_output(&mut self, submission: u64, known_id: Option<Id>) {
         if let Some(entry) = self.entries.get_mut(&submission) {
             match (&entry.output, known_id) {
-                (_, None) => entry.output = Output::Conflicting,
+                // v1 sends one sync_output per binding of the single physical
+                // output. A binding private to WSI adds no GPUI display ID and
+                // must not erase another binding that GPUI actually recognized.
+                (_, None) => {}
                 (Output::Unknown, Some(id)) => entry.output = Output::Known(id),
                 (Output::Known(old), Some(id)) if *old != id => entry.output = Output::Conflicting,
                 _ => {}
@@ -131,14 +134,19 @@ mod tests {
     }
 
     #[test]
-    fn unmapped_binding_cannot_be_advertised_as_a_known_output() {
-        for bindings in [[None, Some(1)], [Some(1), None], [None, None]] {
+    fn foreign_output_bindings_do_not_mask_a_canonical_sync_output() {
+        for (bindings, expected) in [
+            ([None, Some(1)], Some(1)),
+            ([Some(1), None], Some(1)),
+            ([None, None], None),
+            ([Some(1), Some(2)], None),
+        ] {
             let mut p = Pending::default();
             let id = p.arm(10, None).unwrap();
             for output in bindings {
                 p.sync_output(id, output);
             }
-            assert_eq!(p.finish(id), Some((10, None)));
+            assert_eq!(p.finish(id), Some((10, expected)));
         }
     }
 
