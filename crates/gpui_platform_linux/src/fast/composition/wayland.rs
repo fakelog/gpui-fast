@@ -31,8 +31,7 @@ use crate::linux::wayland::window::{RawWindow, WaylandWindow, WaylandWindowState
 use crate::linux::{Globals, WaylandClientState, WaylandClientStatePtr, get_window};
 use gpui::{
     Bounds, ComposedScene, CompositionSurfaceId, DevicePixels, Pixels, PlatformCompositionSurface,
-    PlatformCompositionSurfaceContent, PlatformSurfaceAttachment, PlatformWindow, Point, Scene,
-    Size,
+    PlatformCompositionSurfaceContent, PlatformSurfaceAttachment, Point, Scene, Size,
 };
 use gpui_renderer_wgpu::{WgpuRenderer, WgpuSurfaceConfig, wgpu};
 
@@ -670,7 +669,11 @@ impl SurfaceScene<'_> {
 /// `PlatformWindow::draw_composed`: draws each GPUI overlay on its
 /// subsurface, then the base content on the window surface, whose commit
 /// makes the synchronized overlays' frames appear with it.
-pub(crate) fn draw_composed(window: &WaylandWindow, scene: ComposedScene<'_>) {
+pub(crate) fn draw_composed(
+    window: &WaylandWindow,
+    scene: ComposedScene<'_>,
+    mut request: Option<gpui::FramePresentationRequest>,
+) {
     let state = window.borrow();
     let composition = state.fast_composition.0.clone();
     let mut composition_ref = composition.borrow_mut();
@@ -678,7 +681,7 @@ pub(crate) fn draw_composed(window: &WaylandWindow, scene: ComposedScene<'_>) {
     let Some(base_surface) = composition.base_surface else {
         drop(composition_ref);
         drop(state);
-        window.draw(scene.scene());
+        window.draw_scene(scene.scene(), request);
         return;
     };
 
@@ -714,6 +717,7 @@ pub(crate) fn draw_composed(window: &WaylandWindow, scene: ComposedScene<'_>) {
 
     let whole_scene = whole_scene_layer(scene.scene(), scene.layers());
     let mut base_scene = SurfaceScene::Replayed(Scene::default());
+    let mut complete = true;
     for (layer_index, layer) in scene.layers().iter().enumerate() {
         let surface_scene = match whole_scene {
             Some((target_index, whole_scene)) if target_index == layer_index => {
@@ -757,8 +761,12 @@ pub(crate) fn draw_composed(window: &WaylandWindow, scene: ComposedScene<'_>) {
             }
             // Synchronized subsurfaces cache this commit until the window
             // surface commits the base frame below.
-            surface.renderer.draw(surface_scene.as_scene());
+            if !surface.renderer.draw(surface_scene.as_scene()) {
+                // Keep legacy drawing, but do not credit an incomplete composition.
+                complete = false;
+            }
         } else {
+            complete = false;
             log::error!(
                 "missing Wayland GPUI composition surface {:?}",
                 layer.surface
@@ -766,7 +774,10 @@ pub(crate) fn draw_composed(window: &WaylandWindow, scene: ComposedScene<'_>) {
         }
     }
     drop(composition_ref);
-    window.draw(base_scene.as_scene());
+    if !complete {
+        drop(request.take());
+    }
+    window.draw_scene(base_scene.as_scene(), request);
 }
 
 /// `PlatformWindow::enable_window_composition`: composition needs
