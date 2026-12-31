@@ -1013,7 +1013,7 @@ impl WaylandWindowStatePtr {
                     state.pending_frame_callback = Some(callback);
                 }
                 self.frame_loop.set(FrameLoop::AwaitingCallback);
-                crate::fast::wayland_presentation::commit_surface_state(state);
+                crate::fast::wayland_presentation::commit_surface_state(self, state);
                 return;
             }
 
@@ -1821,7 +1821,7 @@ impl PlatformWindow for WaylandWindow {
         if let WaylandSurfaceState::LayerShell(layer) = &mut state.surface_state {
             layer.request_size(size);
             // Wait for configure before changing the drawable size.
-            crate::fast::wayland_presentation::commit_surface_state(state);
+            crate::fast::wayland_presentation::commit_surface_state(&self.0, state);
             return;
         }
 
@@ -2212,7 +2212,7 @@ impl PlatformWindow for WaylandWindow {
         {
             // Commit to apply it immediately, otherwise it only takes effect
             // on the next frame.
-            crate::fast::wayland_presentation::commit_surface_state(state);
+            crate::fast::wayland_presentation::commit_surface_state(&self.0, state);
         }
     }
 
@@ -2221,7 +2221,7 @@ impl PlatformWindow for WaylandWindow {
         if state.surface_state.set_exclusive_edge(edge) {
             // Commit to apply it immediately, otherwise it only takes effect
             // on the next frame.
-            crate::fast::wayland_presentation::commit_surface_state(state);
+            crate::fast::wayland_presentation::commit_surface_state(&self.0, state);
         }
     }
 
@@ -2254,7 +2254,7 @@ impl PlatformWindow for WaylandWindow {
         // Commit so the new input region applies immediately. Otherwise it
         // waits for the next frame, which could be the very click we want to
         // allow passing through.
-        crate::fast::wayland_presentation::commit_surface_state(state);
+        crate::fast::wayland_presentation::commit_surface_state(&self.0, state);
     }
 
     fn window_decorations(&self) -> Decorations {

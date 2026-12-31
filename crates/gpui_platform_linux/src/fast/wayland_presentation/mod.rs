@@ -14,7 +14,7 @@ use crate::linux::{
     },
 };
 use gpui::{FramePresentationRequest, PresentationSurfaceOwner, Scene};
-use std::cell::RefMut;
+use std::ops::Deref;
 use wayland_backend::client::ObjectId;
 use wayland_client::{
     Connection, Dispatch, Proxy, QueueHandle, delegate_noop, globals::GlobalList,
@@ -80,13 +80,21 @@ fn take_feedback(
 }
 
 // State-only commits must never complete an earlier failed GPU submission.
-pub(crate) fn commit_surface_state(mut state: RefMut<'_, WaylandWindowState>) {
-    let cancelled = state
-        .fast_feedback
-        .as_mut()
-        .and_then(|f| f.frames.before_commit());
-    state.surface.commit();
+pub(crate) fn commit_surface_state(
+    window: &WaylandWindowStatePtr,
+    state: impl Deref<Target = WaylandWindowState>,
+) {
+    // The role's setters may hold either a Ref or a RefMut already.
     drop(state);
+    let cancelled = {
+        let mut state = window.state.borrow_mut();
+        let cancelled = state
+            .fast_feedback
+            .as_mut()
+            .and_then(|f| f.frames.before_commit());
+        state.surface.commit();
+        cancelled
+    };
     drop(cancelled);
 }
 

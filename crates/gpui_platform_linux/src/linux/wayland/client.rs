@@ -280,7 +280,7 @@ impl Globals {
     ) -> anyhow::Result<Self> {
         let dialog_v = XdgWmDialogV1::interface().version;
         Ok(Globals {
-            fast_presentation: crate::fast::wayland_presentation::bind(globals, &qh),
+            fast_presentation: crate::fast::wayland_presentation::bind(&globals, &qh),
             activation: globals.bind(&qh, 1..=1, ()).ok(),
             compositor: globals
                 .bind(
