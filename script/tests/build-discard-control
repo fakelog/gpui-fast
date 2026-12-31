@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+set -euo pipefail
+out=${1:?usage: build-discard-control output-directory}
+mkdir -p "$out"
+protocols=$(pkg-config --variable=pkgdatadir wayland-protocols)
+source=$(dirname "$0")/wayland_discard.c
+for name in presentation-time xdg-shell; do
+  xml="$protocols/stable/$name/$name.xml"
+  wayland-scanner client-header "$xml" "$out/$name.h"
+  wayland-scanner private-code "$xml" "$out/$name.c"
+done
+cc -std=c11 -Wall -Werror -O2 -I"$out" "$source" "$out/presentation-time.c" "$out/xdg-shell.c" \
+  $(pkg-config --cflags --libs wayland-client) -o "$out/wayland-discard-control"

@@ -1,0 +1,41 @@
+name: Wayland presentation (software compositor)
+on:
+  workflow_dispatch:
+  push:
+    branches: [feature/presentation-feedback-0.1.24]
+permissions:
+  contents: read
+jobs:
+  runtime:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 70
+    env:
+      CARGO_INCREMENTAL: 0
+      CARGO_PROFILE_DEV_DEBUG: 0
+      CARGO_BUILD_JOBS: 3
+      PRESENTATION_LOG_DIR: ${{ github.workspace }}/wayland-test-logs
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install native dependencies and headless compositor
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends sway wayland-utils wayland-protocols mesa-vulkan-drivers \
+            build-essential pkg-config libasound2-dev libfontconfig-dev libfreetype-dev libssl-dev \
+            libvulkan1 libwayland-dev libx11-xcb-dev libxcb1-dev libxkbcommon-dev \
+            libxkbcommon-x11-dev libzstd-dev libgtk-3-dev libwebkit2gtk-4.1-dev
+      - name: Build the GPUI client at this revision
+        run: cargo build --locked -p gpui --example wayland_presentation --features wayland
+      - name: Present on a real headless Wayland server (not a physical output)
+        shell: bash
+        run: |
+          script/tests/build-discard-control "$RUNNER_TEMP/discard-control"
+          icds=(/usr/share/vulkan/icd.d/lvp_icd*.json)
+          test -f "${icds[0]}"
+          VK_DRIVER_FILES="${icds[0]}" script/test-wayland-presentation target/debug/examples/wayland_presentation "$RUNNER_TEMP/discard-control/wayland-discard-control"
+      - name: Keep private test-compositor traces on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: wayland-presentation-traces
+          path: wayland-test-logs/
+          retention-days: 3

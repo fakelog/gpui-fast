@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+# Healthy-path integration: GPUI + Vulkan WSI + Sway on a private software output.
+set -euo pipefail
+binary=${1:?usage: script/test-wayland-presentation path/to/wayland_presentation}
+binary=$(realpath "$binary")
+here=$(cd "$(dirname "$0")" && pwd)
+export XDG_RUNTIME_DIR
+XDG_RUNTIME_DIR=$(mktemp -d)
+runtime=$XDG_RUNTIME_DIR
+sway_pid=
+cleanup() {
+  if [[ -n "$sway_pid" ]]; then kill "$sway_pid" 2>/dev/null || true; wait "$sway_pid" || true; fi
+  if [[ -n "${PRESENTATION_LOG_DIR:-}" ]]; then
+    mkdir -p "$PRESENTATION_LOG_DIR"
+    cp "$runtime"/*.trace "$runtime"/*.log "$PRESENTATION_LOG_DIR/" 2>/dev/null || true
+  fi
+  rm -rf -- "$runtime"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+unset WAYLAND_DISPLAY DISPLAY SWAYSOCK WAYLAND_SOCKET
+export WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_HEADLESS_OUTPUTS=1 WLR_LIBINPUT_NO_DEVICES=1
+printf '%s\n' 'xwayland disable' 'output * resolution 800x600' 'seat seat0 fallback true' > "$runtime/config"
+sway -c "$runtime/config" > "$runtime/sway.log" 2>&1 & sway_pid=$!
+for ((i=0; i<150; i++)); do
+  if ! kill -0 "$sway_pid" 2>/dev/null; then cat "$runtime/sway.log" >&2; exit 1; fi
+  for socket in "$runtime"/wayland-*; do
+    if [[ -S "$socket" ]]; then export WAYLAND_DISPLAY="${socket##*/}"; break 2; fi
+  done
+  sleep 0.1
+done
+: "${WAYLAND_DISPLAY:?Sway did not create a Wayland socket}"
+wayland-info > "$runtime/globals"
+for protocol in wp_presentation zwlr_layer_shell_v1 xdg_wm_base; do
+  grep -q "'$protocol'" "$runtime/globals" || { echo "missing $protocol"; exit 1; }
+done
+status=0
+for role in xdg layer; do
+  trace="$runtime/$role.trace"
+  if ! WAYLAND_DEBUG=client timeout 35s "$binary" "$role" > "$trace" 2>&1 ||
+     ! python3 "$here/tests/presentation_trace.py" "$role" "$trace"; then
+    tail -120 "$trace" >&2
+    status=1
+  fi
+done
+# The direct SHM control separately tests compositor discard; it cannot stand in
+# for a GPUI result. Run it even if a role failed so the cause is distinguishable.
+if [[ -n "${2:-}" ]] && ! WAYLAND_DEBUG=client timeout 12s "$2" 2>"$runtime/discard-control.trace"; then
+  tail -40 "$runtime/discard-control.trace" >&2
+  status=1
+fi
+exit "$status"
