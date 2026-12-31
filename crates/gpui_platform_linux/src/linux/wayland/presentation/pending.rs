@@ -71,11 +71,12 @@ impl<R, Id: Eq> Pending<R, Id> {
         }
     }
 
-    pub(crate) fn sync_output(&mut self, submission: u64, known_id: Id) {
+    pub(crate) fn sync_output(&mut self, submission: u64, known_id: Option<Id>) {
         if let Some(entry) = self.entries.get_mut(&submission) {
-            match &entry.output {
-                Output::Unknown => entry.output = Output::Known(known_id),
-                Output::Known(old) if *old != known_id => entry.output = Output::Conflicting,
+            match (&entry.output, known_id) {
+                (_, None) => entry.output = Output::Conflicting,
+                (Output::Unknown, Some(id)) => entry.output = Output::Known(id),
+                (Output::Known(old), Some(id)) if *old != id => entry.output = Output::Conflicting,
                 _ => {}
             }
         }
@@ -107,8 +108,8 @@ mod tests {
         p.callback_done(&45);
         assert!(p.before_commit().is_none());
         let new = p.arm("new", Some(46)).unwrap();
-        p.sync_output(new, 9);
-        p.sync_output(new, 9);
+        p.sync_output(new, Some(9));
+        p.sync_output(new, Some(9));
         assert_eq!(p.finish(new), Some(("new", Some(9))));
         assert_eq!(p.finish(old), Some(("old", None)));
         assert!(p.finish(old).is_none());
@@ -124,9 +125,21 @@ mod tests {
         p.callback_done(&6);
         assert!(p.finish(stale).is_none());
         let next = p.arm("new buffer", None).unwrap();
-        p.sync_output(next, 7);
-        p.sync_output(next, 8);
+        p.sync_output(next, Some(7));
+        p.sync_output(next, Some(8));
         assert_eq!(p.finish(next), Some(("new buffer", None)));
+    }
+
+    #[test]
+    fn unmapped_binding_cannot_be_advertised_as_a_known_output() {
+        for bindings in [[None, Some(1)], [Some(1), None], [None, None]] {
+            let mut p = Pending::default();
+            let id = p.arm(10, None).unwrap();
+            for output in bindings {
+                p.sync_output(id, output);
+            }
+            assert_eq!(p.finish(id), Some((10, None)));
+        }
     }
 
     #[test]

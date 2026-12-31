@@ -1723,9 +1723,10 @@ impl Dispatch<wp_presentation_feedback::WpPresentationFeedback, super::presentat
         let presented = match event {
             Event::SyncOutput { output } => {
                 let id = output.id();
-                if state.wl_outputs.contains_key(&id) {
-                    window.feedback_sync_output(tag.submission, id);
-                }
+                window.feedback_sync_output(
+                    tag.submission,
+                    state.wl_outputs.contains_key(&id).then_some(id),
+                );
                 return;
             }
             Event::Presented { .. } => true,

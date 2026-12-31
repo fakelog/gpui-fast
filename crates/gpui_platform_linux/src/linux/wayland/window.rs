@@ -1044,7 +1044,7 @@ impl WaylandWindowStatePtr {
         self.frame_loop.set(FrameLoop::Parked);
     }
 
-    pub(super) fn feedback_sync_output(&self, id: u64, output: ObjectId) {
+    pub(super) fn feedback_sync_output(&self, id: u64, output: Option<ObjectId>) {
         if let Some(feedback) = &mut self.state.borrow_mut().feedback {
             feedback.frames.sync_output(id, output);
         }
@@ -1651,6 +1651,10 @@ impl WaylandWindowStatePtr {
     }
 
     pub(crate) fn close(&self) {
+        // wl_layer_surface.closed retires the role immediately, even if the
+        // application defers dropping its window until a later event-loop turn.
+        let retired = self.state.borrow_mut().feedback.take();
+        drop(retired);
         let state = self.state.borrow();
         // Closing is deferred to a task, which can run after the client is dropped by a switch to
         // headless mode. The client's window map, and so any child window, is gone with it.

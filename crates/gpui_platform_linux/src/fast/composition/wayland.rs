@@ -672,7 +672,7 @@ impl SurfaceScene<'_> {
 pub(crate) fn draw_composed(
     window: &WaylandWindow,
     scene: ComposedScene<'_>,
-    mut request: Option<gpui::FramePresentationRequest>,
+    request: Option<gpui::FramePresentationRequest>,
 ) {
     let state = window.borrow();
     let composition = state.fast_composition.0.clone();
@@ -717,7 +717,6 @@ pub(crate) fn draw_composed(
 
     let whole_scene = whole_scene_layer(scene.scene(), scene.layers());
     let mut base_scene = SurfaceScene::Replayed(Scene::default());
-    let mut complete = true;
     for (layer_index, layer) in scene.layers().iter().enumerate() {
         let surface_scene = match whole_scene {
             Some((target_index, whole_scene)) if target_index == layer_index => {
@@ -761,12 +760,8 @@ pub(crate) fn draw_composed(
             }
             // Synchronized subsurfaces cache this commit until the window
             // surface commits the base frame below.
-            if !surface.renderer.draw(surface_scene.as_scene()) {
-                // Keep legacy drawing, but do not credit an incomplete composition.
-                complete = false;
-            }
+            surface.renderer.draw(surface_scene.as_scene());
         } else {
-            complete = false;
             log::error!(
                 "missing Wayland GPUI composition surface {:?}",
                 layer.surface
@@ -774,10 +769,12 @@ pub(crate) fn draw_composed(
         }
     }
     drop(composition_ref);
-    if !complete {
-        drop(request.take());
+    // A root receipt cannot attest content on independent child surfaces.
+    // Preserve split rendering; do not credit the whole composition to its root.
+    window.draw_scene(base_scene.as_scene(), None);
+    if let Some(request) = request {
+        request.complete(gpui::FramePresentationOutcome::Unavailable);
     }
-    window.draw_scene(base_scene.as_scene(), request);
 }
 
 /// `PlatformWindow::enable_window_composition`: composition needs
