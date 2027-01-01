@@ -30,7 +30,9 @@ def check(raw):
     lines = [line.replace("@", "#").strip() for line in raw]
     # Ignore outputs bound by WSI through its own registry. Select the GPUI
     # registry from the manager that actually assigned the fixture roles.
-    roles = [m for line in lines if (m := LAYER.search(line))]
+    role_lines = [line for line in lines if ".get_layer_surface(" in line]
+    roles = [m for line in role_lines if (m := LAYER.search(line))]
+    need(len(roles) == len(role_lines), "unrecognized native layer request")
     need([m[3] for m in roles] == [f"gpui-output-{label}" for label in
          ("first", "second", "replacement", "auto")], "unexpected/missing native layer role")
     managers = {m[1] for m in roles}
@@ -42,6 +44,8 @@ def check(raw):
     announced, bound, observed, markers, requested = {}, {}, {}, {}, {}
     syncs, done = [], {}
     inflight_reject = None
+    pending_receipt = None
+    receipts = []
     rejects = []
     for n, line in enumerate(lines):
         if m := re.search(r'wl_registry#(\d+)\.global\((\d+), "wl_output", \d+\)', line):
@@ -92,7 +96,16 @@ def check(raw):
                 output = re.fullmatch(r"wl_output#(\d+)", m[2])
                 need(output and bound.get(output[1]) is observed.get(label)
                      and label in observed, f"{label}: wrong wl_output or null fallback")
+                need(pending_receipt is None, "previous target had no confirmed receipt")
+                pending_receipt = label
                 requested[label] = n
+        if pending_receipt and "GPUI-PRESENTED" in line:
+            feedback = re.search(r"GPUI-PRESENTED \(output=Some\(DisplayId\((\d+)\)\)\)", line)
+            need(feedback and bound.get(feedback[1]) is observed[pending_receipt],
+                 f"{pending_receipt}: no terminal receipt for the same live binding")
+            receipts.append(pending_receipt)
+            pending_receipt = None
+    need(receipts == ["first", "second", "replacement"], "missing exact output receipts")
     need(markers.keys() == {"late-begin", "late-end", "finished"}, "missing probe stage")
     need(rejects == ["old-revision", "removed", "reused"] and not inflight_reject, "missing stale checks")
     a, b, c = (observed[k] for k in ("first", "second", "replacement"))

@@ -29,10 +29,13 @@ TRACE = '\n'.join([
     SYNC, 'wl_callback#24.done(9)', 'GPUI-OUTPUT late-end',
     reject("old-revision"),
     'GPUI-OUTPUT target first HEADLESS-1 20', role("first", "wl_output#20"),
+    "GPUI-PRESENTED (output=Some(DisplayId(20)))",
     'GPUI-OUTPUT target second HEADLESS-2 21', role("second", "wl_output#21"),
+    "GPUI-PRESENTED (output=Some(DisplayId(21)))",
     'wl_registry#2.global_remove(29)', reject("removed"),
     output(30, 21, "HEADLESS-2"), reject("reused"),
     'GPUI-OUTPUT target replacement HEADLESS-2 21', role("replacement", "wl_output#21"),
+    "GPUI-PRESENTED (output=Some(DisplayId(21)))",
     role("auto", "null"), 'GPUI-OUTPUT finished',
 ])
 
@@ -45,6 +48,8 @@ class ValidatorControls(unittest.TestCase):
         for old, new in [
             (role("second", "wl_output#21"), role("second", "null")),
             (role("second", "wl_output#21"), role("second", "wl_output#20")),
+            ("GPUI-PRESENTED (output=Some(DisplayId(21)))", "GPUI-PRESENTED (output=None)"),
+            ("GPUI-PRESENTED (output=Some(DisplayId(21)))", "GPUI-PRESENTED (output=Some(DisplayId(20)))"),
             (SYNC, ''),
             ('wl_callback#24.done(9)', ''),
             (LATE_BIND, LATE_BIND.replace('wl_output#21.done()', '')),

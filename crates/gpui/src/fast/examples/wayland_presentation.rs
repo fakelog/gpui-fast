@@ -77,7 +77,11 @@ mod probe {
                             == Some(late.surface()),
                         "feedback from another surface"
                     );
-                    if let Some((expected, _)) = target {
+                    if let Some((expected, revision)) = target {
+                        ensure!(
+                            expected.target.is_live() && revision.is_current(),
+                            "output changed before receipt"
+                        );
                         ensure!(
                             output == Some(expected.display_id),
                             "frame presented on {output:?}, expected {:?}",
