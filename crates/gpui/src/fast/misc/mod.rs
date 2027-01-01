@@ -2,6 +2,7 @@
 //! One file per scenario.
 
 pub(crate) mod idle_frame_power;
+pub(crate) mod layer_output;
 #[cfg(feature = "profiler")]
 pub(crate) mod nested_task_timing;
 pub(crate) mod reentrant_window;

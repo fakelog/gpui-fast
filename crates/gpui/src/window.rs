@@ -2027,6 +2027,8 @@ impl Window {
             .filter(|_| window_bounds.is_none())
             .and_then(|handle| cx.windows.get(handle.window_id())?.as_deref());
         let target_display_id = display_id.or_else(|| active_window.and_then(Window::display_id));
+        let target_display_id =
+            crate::fast::misc::layer_output::resolve(cx, &kind, display_id, target_display_id)?;
         let display = target_display_id
             .and_then(|display_id| cx.find_display(display_id))
             .or_else(|| cx.primary_display());

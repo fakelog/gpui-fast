@@ -1332,6 +1332,11 @@ impl WaylandConnection {
                 .find(|(id, _)| id.protocol_id() as u64 == target_protocol_id)
                 .map(|(_, output)| output.clone())
         });
+        crate::fast::wayland_layer_output::validate(
+            &params.kind,
+            params.display_id,
+            target_output.is_some(),
+        )?;
 
         let appearance = state.common.borrow().appearance;
         let compositor_gpu = state.compositor_gpu.take();
