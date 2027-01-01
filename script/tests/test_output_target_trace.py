@@ -1,4 +1,5 @@
 """Negative controls for the wire validator, not observations of a compositor."""
+from pathlib import Path
 import unittest
 
 from output_target_trace import check
@@ -41,6 +42,19 @@ TRACE = '\n'.join([
 
 
 class ValidatorControls(unittest.TestCase):
+    def test_repeated_live_announcements_on_hosted_sway(self):
+        # Trimmed output-target.trace from run 53132187248. WSI registry
+        # snapshots repeat global 45; only global_remove retires its binding.
+        fixture = Path(__file__).parent / 'fixtures' / 'output-target-reannounce.log'
+        trace = fixture.read_text(encoding="utf-8").splitlines()
+        check(trace)
+        for event in [
+            'wl_registry@2.global_remove(45)',
+            'wl_registry@2.bind(46, "wl_output", 4, new id [unknown]@25)',
+        ]:
+            with self.subTest(event=event), self.assertRaises(ValueError):
+                check([line for line in trace if line != event])
+
     def test_protocol_object_number_can_be_reused(self):
         check(TRACE.replace("#", "@").splitlines())
 

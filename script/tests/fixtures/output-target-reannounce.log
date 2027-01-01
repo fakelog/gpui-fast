@@ -1,0 +1,41 @@
+wl_registry@2.global(44, "wl_output", 4)
+wl_registry@2.bind(44, "wl_output", 4, new id [unknown]@4)
+wl_registry@2.global(44, "wl_output", 4)
+wl_registry@2.bind(9, "zwlr_layer_shell_v1", 4, new id [unknown]@17)
+wl_output@4.name("HEADLESS-1")
+wl_output@4.done()
+GPUI-OUTPUT late-begin
+wl_display@1.sync(new id wl_callback@24)
+wl_registry@2.global(45, "wl_output", 4)
+wl_registry@2.bind(45, "wl_output", 4, new id [unknown]@25)
+wl_callback@24.done(29)
+wl_display@1.sync(new id wl_callback@24)
+wl_output@25.name("HEADLESS-2")
+wl_output@25.done()
+wl_callback@24.done(29)
+GPUI-OUTPUT late-end
+GPUI-OUTPUT reject-begin old-revision
+GPUI-OUTPUT reject-end old-revision
+GPUI-OUTPUT target first HEADLESS-1 4
+zwlr_layer_shell_v1@17.get_layer_surface(new id zwlr_layer_surface_v1@26, wl_surface@24, wl_output@4, 3, "gpui-output-first")
+wl_registry@2.global(44, "wl_output", 4)
+wl_registry@2.global(45, "wl_output", 4)
+GPUI-PRESENTED (output=Some(DisplayId(4)))
+GPUI-OUTPUT target second HEADLESS-2 25
+zwlr_layer_shell_v1@17.get_layer_surface(new id zwlr_layer_surface_v1@79, wl_surface@80, wl_output@25, 3, "gpui-output-second")
+GPUI-PRESENTED (output=Some(DisplayId(25)))
+wl_registry@2.global_remove(45)
+wl_output@25.release()
+GPUI-OUTPUT reject-begin removed
+GPUI-OUTPUT reject-end removed
+wl_registry@2.global(46, "wl_output", 4)
+wl_registry@2.bind(46, "wl_output", 4, new id [unknown]@25)
+wl_output@25.name("HEADLESS-2")
+wl_output@25.done()
+GPUI-OUTPUT reject-begin reused
+GPUI-OUTPUT reject-end reused
+GPUI-OUTPUT target replacement HEADLESS-2 25
+zwlr_layer_shell_v1@17.get_layer_surface(new id zwlr_layer_surface_v1@80, wl_surface@131, wl_output@25, 3, "gpui-output-replacement")
+GPUI-PRESENTED (output=Some(DisplayId(25)))
+zwlr_layer_shell_v1@17.get_layer_surface(new id zwlr_layer_surface_v1@171, wl_surface@172, nil, 3, "gpui-output-auto")
+GPUI-OUTPUT finished

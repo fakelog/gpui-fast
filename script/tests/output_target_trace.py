@@ -51,7 +51,10 @@ def check(raw):
     for n, line in enumerate(lines):
         if m := re.search(r'wl_registry#(\d+)\.global\((\d+), "wl_output", \d+\)', line):
             if m[1] == registry:
-                announced[m[2]] = n
+                # WAYLAND_DEBUG may include another connection's registry
+                # snapshot with the same numeric registry ID. An advertisement
+                # cannot start a new lifetime while the global is still live.
+                announced.setdefault(m[2], n)
         if m := BIND.search(line):
             if m[1] == registry and m[3] == "wl_output":
                 need(int(m[4]) >= 4 and m[2] in announced, "missing v4 output announcement")
