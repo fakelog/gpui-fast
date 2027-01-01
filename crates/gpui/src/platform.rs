@@ -1348,6 +1348,11 @@ pub trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
     }
     fn on_appearance_changed(&self, callback: Box<dyn FnMut()>);
     fn on_button_layout_changed(&self, _callback: Box<dyn FnMut()>) {}
+    /// Native layer-shell configure observation, if supported.
+    #[doc(hidden)]
+    fn layer_surface_configure(&self) -> crate::LayerSurfaceConfigureStatus {
+        crate::LayerSurfaceConfigureStatus::Unsupported
+    }
     /// Current native surface incarnation, if feedback is supported.
     #[doc(hidden)]
     fn presentation_surface(&self) -> Option<crate::fast::presentation::PresentationSurface> {

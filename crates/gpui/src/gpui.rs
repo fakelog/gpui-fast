@@ -155,6 +155,12 @@ pub use path_builder::*;
 pub(crate) use path_winding::*;
 pub use platform::*;
 
+#[doc(hidden)]
+pub use fast::layer_surface_configure::LayerSurfaceConfigureOwner;
+pub use fast::layer_surface_configure::{
+    LayerSurfaceConfigure, LayerSurfaceConfigureStatus, LayerSurfaceIdentity,
+};
+
 pub use fast::presentation::{
     FramePresentation, FramePresentationError, FramePresentationOutcome, PresentationSurface,
 };

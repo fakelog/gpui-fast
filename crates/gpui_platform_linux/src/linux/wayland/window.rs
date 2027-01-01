@@ -138,6 +138,7 @@ pub(crate) struct WaylandWindowState {
     pub(crate) redraw_requested: bool,
     pub(crate) presentation: PresentationState,
     pub(crate) fast_feedback: Option<crate::fast::wayland_presentation::SurfaceFeedback>,
+    layer_configure: Option<gpui::LayerSurfaceConfigureOwner>,
     pub(crate) pending_frame_callback: Option<wl_callback::WlCallback>,
     in_progress_configure: Option<InProgressConfigure>,
     resize_throttle: bool,
@@ -660,6 +661,8 @@ impl WaylandWindowState {
                 bounds.size,
             ),
             fast_feedback: crate::fast::wayland_presentation::surface_feedback(&globals),
+            layer_configure: matches!(&surface_state, WaylandSurfaceState::LayerShell(_))
+                .then(gpui::LayerSurfaceConfigureOwner::new),
             surface_state,
             parent,
             children: FxHashMap::default(),
@@ -798,6 +801,9 @@ impl Drop for WaylandWindow {
         let mut state = self.0.state.borrow_mut();
         let surface_id = state.surface.id();
         let fast_retired = crate::fast::wayland_presentation::take_surface_feedback(&mut state);
+        if let Some(owner) = &mut state.layer_configure {
+            owner.retire();
+        }
 
         if let Some(parent) = state.parent.as_ref() {
             parent.state.borrow_mut().children.remove(&surface_id);
@@ -1119,6 +1125,14 @@ impl WaylandWindowStatePtr {
     }
 
     pub(crate) fn handle_xdg_surface_event(&self, event: xdg_surface::Event) {
+        self.fast_handle_surface_configure(event, None);
+    }
+
+    fn fast_handle_surface_configure(
+        &self,
+        event: xdg_surface::Event,
+        layer_configure: Option<(u64, Size<u32>)>,
+    ) {
         if let xdg_surface::Event::Configure { serial } = event {
             {
                 let mut state = self.state.borrow_mut();
@@ -1192,7 +1206,7 @@ impl WaylandWindowStatePtr {
                     }
                 }
             }
-            let state = self.state.borrow_mut();
+            let mut state = self.state.borrow_mut(); // fast::layer_surface_configure
             state.surface_state.ack_configure(serial);
 
             let window_geometry = inset_by_tiling(
@@ -1210,6 +1224,14 @@ impl WaylandWindowStatePtr {
                 window_geometry.size.height,
             );
 
+            // fast::layer_surface_configure is accepted before any next frame.
+            let logical_size = state.bounds.size;
+            if let (Some((revision, suggested)), Some(owner)) =
+                (layer_configure, &mut state.layer_configure)
+            {
+                owner.accept(revision, suggested, logical_size);
+                state.redraw_requested = true;
+            }
             let initial_configure = self.frame_loop.get() == FrameLoop::Unconfigured;
             update_window(state);
             if initial_configure {
@@ -1399,10 +1421,19 @@ impl WaylandWindowStatePtr {
                     visibility: WindowVisibility::Visible,
                     tiling: Tiling::default(),
                 });
+                // fast::layer_surface_configure invalidates the previous snapshot before callbacks.
+                let observation = state
+                    .layer_configure
+                    .as_mut()
+                    .and_then(|owner| owner.begin())
+                    .map(|revision| (revision, gpui::size(width, height)));
                 drop(state);
 
                 // just do the same thing we'd do as an xdg_surface
-                self.handle_xdg_surface_event(xdg_surface::Event::Configure { serial });
+                self.fast_handle_surface_configure(
+                    xdg_surface::Event::Configure { serial },
+                    observation,
+                );
 
                 false
             }
@@ -1614,6 +1645,9 @@ impl WaylandWindowStatePtr {
     }
 
     pub(crate) fn close(&self) {
+        if let Some(owner) = &mut self.state.borrow_mut().layer_configure {
+            owner.retire();
+        }
         crate::fast::wayland_presentation::retire(self);
         let state = self.state.borrow();
         // Closing is deferred to a task, which can run after the client is dropped by a switch to
@@ -1819,9 +1853,18 @@ impl PlatformWindow for WaylandWindow {
         let mut state = self.borrow_mut();
 
         if let WaylandSurfaceState::LayerShell(layer) = &mut state.surface_state {
+            let previous = layer.requested_size; // fast::layer_surface_configure
             layer.request_size(size);
+            // fast::layer_surface_configure must await another accepted event.
+            let changed = layer.requested_size != previous;
+            if changed && let Some(owner) = &mut state.layer_configure {
+                let _ = owner.begin();
+            }
             // Wait for configure before changing the drawable size.
             crate::fast::wayland_presentation::commit_surface_state(&self.0, state);
+            if changed {
+                self.0.request_redraw();
+            }
             return;
         }
 
@@ -2105,6 +2148,15 @@ impl PlatformWindow for WaylandWindow {
 
     fn on_button_layout_changed(&self, callback: Box<dyn FnMut()>) {
         self.0.callbacks.borrow_mut().button_layout_changed = Some(callback);
+    }
+
+    fn layer_surface_configure(&self) -> gpui::LayerSurfaceConfigureStatus {
+        self.borrow()
+            .layer_configure
+            .as_ref()
+            .map_or(gpui::LayerSurfaceConfigureStatus::Unsupported, |owner| {
+                owner.status()
+            })
     }
 
     fn presentation_surface(&self) -> Option<gpui::PresentationSurface> {
