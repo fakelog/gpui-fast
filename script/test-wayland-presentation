@@ -21,7 +21,7 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 unset WAYLAND_DISPLAY DISPLAY SWAYSOCK WAYLAND_SOCKET
 export WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_HEADLESS_OUTPUTS=1 WLR_LIBINPUT_NO_DEVICES=1
-printf '%s\n' 'xwayland disable' 'output * resolution 800x600' 'seat seat0 fallback true' > "$runtime/config"
+printf '%s\n' 'xwayland disable' 'output * resolution 800x600' 'output HEADLESS-2 resolution 960x640 scale 2 transform 90' 'seat seat0 fallback true' > "$runtime/config"
 sway -c "$runtime/config" > "$runtime/sway.log" 2>&1 & sway_pid=$!
 for ((i=0; i<150; i++)); do
   if ! kill -0 "$sway_pid" 2>/dev/null; then cat "$runtime/sway.log" >&2; exit 1; fi
@@ -48,6 +48,15 @@ done
 # for a GPUI result. Run it even if a role failed so the cause is distinguishable.
 if [[ -n "${2:-}" ]] && ! WAYLAND_DEBUG=client timeout 12s "$2" 2>"$runtime/discard-control.trace"; then
   tail -40 "$runtime/discard-control.trace" >&2
+  status=1
+fi
+# Keep the destructive hotplug fixture scoped to this private headless server.
+export GPUI_TEST_SWAY_PID=$sway_pid
+printf '%s\n' "$sway_pid" > "$runtime/gpui-test-sway.pid"
+trace="$runtime/output-target.trace"
+if ! WAYLAND_DEBUG=client timeout 60s "$binary" output-target >"$trace" 2>&1 ||
+   ! python3 "$here/tests/output_target_trace.py" "$trace"; then
+  tail -120 "$trace" >&2
   status=1
 fi
 exit "$status"

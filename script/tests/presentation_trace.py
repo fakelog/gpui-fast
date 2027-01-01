@@ -4,7 +4,7 @@ import re
 import sys
 
 
-def check(role, lines):
+def check(role, lines, count=2):
     roots, shells, attached, pending = {}, {}, {}, {}
     registry_for = {}
     wire_presented = {}
@@ -21,9 +21,9 @@ def check(role, lines):
         if m := re.search(r"xdg_wm_base#(\d+)\.get_xdg_surface\(new id xdg_surface#(\d+), wl_surface#(\d+)", line):
             shells[m[2]] = m[3], registry_for[m[1]]
         role_surface = None
-        if role == "xdg" and (m := re.search(r"xdg_surface#(\d+)\.get_toplevel\(", line)):
+        if role in {"xdg", "both"} and (m := re.search(r"xdg_surface#(\d+)\.get_toplevel\(", line)):
             role_surface = shells[m[1]]
-        if role == "layer" and (m := re.search(r"zwlr_layer_shell_v1#(\d+)\.get_layer_surface\(new id [^,]+, wl_surface#(\d+)", line)):
+        if role in {"layer", "both"} and (m := re.search(r"zwlr_layer_shell_v1#(\d+)\.get_layer_surface\(new id [^,]+, wl_surface#(\d+)", line)):
             role_surface = m[2], registry_for[m[1]]
         if role_surface is not None:
             generations += 1
@@ -60,9 +60,9 @@ def check(role, lines):
         if m := re.search(r"wl_surface#(\d+)\.destroy\(", line):
             roots.pop(m[1], None)
             attached.pop(m[1], None)
-    if gpui != 2 or len(wire_presented) != 2:
-        raise ValueError(f"expected old and new {role} surfaces presented, got GPUI={gpui}, wire={wire_presented}")
-    print(f"PASS {role}: old and new surfaces presented on the wire; stale GPUI receipt cancelled")
+    if gpui != count or len(wire_presented) != count:
+        raise ValueError(f"expected {count} {role} surfaces presented, got GPUI={gpui}, wire={wire_presented}")
+    print(f"PASS {role}: {count} GPUI receipts match terminal wire feedback on submitted buffers")
 
 
 if __name__ == "__main__":
