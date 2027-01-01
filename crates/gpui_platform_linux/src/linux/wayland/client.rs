@@ -241,6 +241,7 @@ pub(crate) fn take_wayland_socket_from_environment() -> Option<UnixStream> {
 
 #[derive(Clone)]
 pub(crate) struct Globals {
+    pub(crate) fast_host: gpui::WaylandConnectionObservation,
     pub(crate) qh: QueueHandle<WaylandClientStatePtr>,
     pub(crate) fast_presentation: Option<crate::fast::wayland_presentation::Manager>,
     pub(crate) activation: Option<xdg_activation_v1::XdgActivationV1>,
@@ -273,6 +274,7 @@ pub(crate) struct Globals {
 impl Globals {
     fn new(
         globals: GlobalList,
+        fast_host: gpui::WaylandConnectionObservation,
         executor: ForegroundExecutor,
         qh: QueueHandle<WaylandClientStatePtr>,
         seat: wl_seat::WlSeat,
@@ -280,6 +282,7 @@ impl Globals {
     ) -> anyhow::Result<Self> {
         let dialog_v = XdgWmDialogV1::interface().version;
         Ok(Globals {
+            fast_host,
             fast_presentation: crate::fast::wayland_presentation::bind(&globals, &qh),
             activation: globals.bind(&qh, 1..=1, ()).ok(),
             compositor: globals
@@ -363,6 +366,7 @@ pub(crate) struct Output {
 }
 
 pub(crate) struct WaylandClientState {
+    pub(crate) fast_host_lifetime: gpui::WaylandLifetimeOwner,
     serial_tracker: SerialTracker,
     pub(crate) globals: Globals,
     pub(crate) fast_outputs: crate::fast::wayland_outputs::Outputs,
@@ -891,7 +895,10 @@ impl WaylandClientState {
 /// A connection to the Wayland compositor.
 ///
 /// Not `Clone`: dropping it tears down the connection and its event-loop sources.
-pub(crate) struct WaylandConnection(pub(crate) Rc<RefCell<WaylandClientState>>);
+pub(crate) struct WaylandConnection(
+    pub(crate) Rc<RefCell<WaylandClientState>>,
+    pub(crate) crate::fast::wayland_lifecycle::ConnectionObservation,
+);
 
 impl Drop for WaylandConnection {
     fn drop(&mut self) {
@@ -1052,8 +1059,10 @@ impl WaylandConnection {
         let seat = seat.context("Wayland compositor does not provide wl_seat")?;
         let foreground_executor = common.borrow().foreground_executor.clone();
         let background_executor = foreground_executor.background_executor();
+        let (fast_host_lifetime, fast_host) = crate::fast::wayland_lifecycle::host(&conn);
         let globals = Globals::new(
             globals,
+            Clone::clone(&fast_host),
             foreground_executor,
             qh.clone(),
             seat.clone(),
@@ -1074,6 +1083,7 @@ impl WaylandConnection {
         let cursor = Cursor::new(&conn, &globals, 24);
 
         let state = Rc::new(RefCell::new(WaylandClientState {
+            fast_host_lifetime,
             serial_tracker: SerialTracker::new(),
             fast_outputs: crate::fast::wayland_outputs::Outputs::new(
                 &conn,
@@ -1164,7 +1174,7 @@ impl WaylandConnection {
         }));
 
         // From here on, `Drop` removes whatever was registered if a later step fails.
-        let client = Self(state);
+        let client = Self(state, fast_host);
         let pointer = WaylandClientStatePtr(Rc::downgrade(&client.0));
 
         client.register_source(

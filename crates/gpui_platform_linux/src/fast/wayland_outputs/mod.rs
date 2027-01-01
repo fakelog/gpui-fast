@@ -180,16 +180,20 @@ pub(crate) fn event(
     state.fast_outputs.inventory.change(&output.id(), change)
 }
 
-fn take_retired(connection: &WaylandConnection) -> Option<(Inventory<ObjectId>, Slot)> {
+type RetiredConnection = (Inventory<ObjectId>, Slot, Option<oneshot::Sender<()>>);
+
+fn take_retired(connection: &WaylandConnection) -> Option<RetiredConnection> {
     // A native observer may still hold an upgraded Rc. Stop serving new
     // requests and revoke the prior revision and pending callback explicitly.
     let mut state = connection.0.borrow_mut();
     if std::mem::replace(&mut state.fast_outputs.closed, true) {
         return None;
     }
+    let notify = state.fast_host_lifetime.retire();
     Some((
         std::mem::replace(&mut state.fast_outputs.inventory, Inventory::new()),
         std::mem::take(&mut state.fast_outputs.slot),
+        notify,
     ))
 }
 

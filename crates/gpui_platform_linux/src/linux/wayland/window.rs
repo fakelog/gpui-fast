@@ -102,6 +102,7 @@ struct InProgressConfigure {
 }
 
 pub(crate) struct WaylandWindowState {
+    pub(crate) fast_root_lifetime: gpui::WaylandLifetimeOwner,
     surface_state: WaylandSurfaceState,
     parent: Option<WaylandWindowStatePtr>,
     /// Child surfaces mapped to whether they block this window's input (dialogs
@@ -138,7 +139,7 @@ pub(crate) struct WaylandWindowState {
     pub(crate) redraw_requested: bool,
     pub(crate) presentation: PresentationState,
     pub(crate) fast_feedback: Option<crate::fast::wayland_presentation::SurfaceFeedback>,
-    layer_configure: Option<gpui::LayerSurfaceConfigureOwner>,
+    pub(crate) layer_configure: Option<gpui::LayerSurfaceConfigureOwner>,
     pub(crate) pending_frame_callback: Option<wl_callback::WlCallback>,
     in_progress_configure: Option<InProgressConfigure>,
     resize_throttle: bool,
@@ -654,6 +655,7 @@ impl WaylandWindowState {
         }
 
         Ok(Self {
+            fast_root_lifetime: gpui::WaylandLifetimeOwner::default(),
             fast_composition: crate::fast::composition::wayland::Composition::new(
                 &globals,
                 &client,
@@ -786,7 +788,10 @@ pub(crate) enum FrameLoop {
     Parked,
 }
 
-pub(crate) struct WaylandWindow(pub(crate) WaylandWindowStatePtr);
+pub(crate) struct WaylandWindow(
+    pub(crate) WaylandWindowStatePtr,
+    pub(crate) crate::fast::wayland_lifecycle::SurfaceObservation,
+);
 pub(crate) enum ImeInput {
     InsertText(String),
     SetMarkedText(String, Option<Range<usize>>),
@@ -800,10 +805,7 @@ impl Drop for WaylandWindow {
 
         let mut state = self.0.state.borrow_mut();
         let surface_id = state.surface.id();
-        let fast_retired = crate::fast::wayland_presentation::take_surface_feedback(&mut state);
-        if let Some(owner) = &mut state.layer_configure {
-            owner.retire();
-        }
+        let fast_retired = crate::fast::wayland_lifecycle::take_root(&mut state);
 
         if let Some(parent) = state.parent.as_ref() {
             parent.state.borrow_mut().children.remove(&surface_id);
@@ -898,7 +900,7 @@ impl WaylandWindow {
             .map(|viewporter| viewporter.get_viewport(&surface, &globals.qh, ()));
 
         let frame_ping = globals.frame_ping.clone();
-        let this = Self(WaylandWindowStatePtr {
+        let this = crate::fast::wayland_lifecycle::window(WaylandWindowStatePtr {
             state: Rc::new(RefCell::new(WaylandWindowState::new(
                 handle,
                 surface.clone(),
@@ -1645,10 +1647,7 @@ impl WaylandWindowStatePtr {
     }
 
     pub(crate) fn close(&self) {
-        if let Some(owner) = &mut self.state.borrow_mut().layer_configure {
-            owner.retire();
-        }
-        crate::fast::wayland_presentation::retire(self);
+        crate::fast::wayland_lifecycle::retire_root(self);
         let state = self.state.borrow();
         // Closing is deferred to a task, which can run after the client is dropped by a switch to
         // headless mode. The client's window map, and so any child window, is gone with it.
@@ -2148,6 +2147,10 @@ impl PlatformWindow for WaylandWindow {
 
     fn on_button_layout_changed(&self, callback: Box<dyn FnMut()>) {
         self.0.callbacks.borrow_mut().button_layout_changed = Some(callback);
+    }
+
+    fn wayland_surface_observation(&self) -> Option<gpui::WaylandSurfaceObservation> {
+        crate::fast::wayland_lifecycle::surface(self)
     }
 
     fn layer_surface_configure(&self) -> gpui::LayerSurfaceConfigureStatus {

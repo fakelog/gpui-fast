@@ -50,16 +50,6 @@ pub(crate) fn surface_feedback(globals: &Globals) -> Option<SurfaceFeedback> {
         .map(|_| SurfaceFeedback::default())
 }
 
-pub(crate) fn take_surface_feedback(state: &mut WaylandWindowState) -> Option<SurfaceFeedback> {
-    state.fast_feedback.take()
-}
-
-pub(crate) fn retire(window: &WaylandWindowStatePtr) {
-    // The role can be closed before the application drops its native window.
-    let retired = take_surface_feedback(&mut window.state.borrow_mut());
-    drop(retired);
-}
-
 fn sync_output(window: &WaylandWindowStatePtr, id: u64, output: Option<ObjectId>) {
     if let Some(feedback) = &mut window.state.borrow_mut().fast_feedback {
         feedback.frames.sync_output(id, output);

@@ -58,6 +58,7 @@ pub(crate) mod text;
 pub(crate) mod text_style;
 pub(crate) mod tracked_entities;
 pub(crate) mod truncation;
+pub(crate) mod wayland_lifecycle;
 pub(crate) mod wayland_output;
 
 #[cfg(test)]

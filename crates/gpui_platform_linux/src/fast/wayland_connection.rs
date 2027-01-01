@@ -87,6 +87,8 @@ mod tests {
     fn a_protocol_error_ends_the_event_loop() {
         let (client, mut server) = UnixStream::pair().unwrap();
         let connection = Connection::from_socket(client).unwrap();
+        let (_owner, observed) = crate::fast::wayland_lifecycle::host(&connection);
+        assert!(observed.is_current());
         let queue = connection.new_event_queue::<State>();
         let _registry = connection.display().get_registry(&queue.handle(), ());
         connection.flush().unwrap();
@@ -104,6 +106,10 @@ mod tests {
                 .is_err()
         });
         assert!(ended, "the event loop kept running on a broken connection");
+        assert!(
+            !observed.is_current(),
+            "retained host ignored a known backend error"
+        );
         drop(server);
     }
 }

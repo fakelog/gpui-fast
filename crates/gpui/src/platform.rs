@@ -388,6 +388,11 @@ pub trait Platform: 'static {
 
     fn displays(&self) -> Vec<Rc<dyn PlatformDisplay>>;
     fn primary_display(&self) -> Option<Rc<dyn PlatformDisplay>>;
+    fn wayland_connection_observation(
+        &self,
+    ) -> Option<crate::fast::wayland_lifecycle::WaylandConnectionObservation> {
+        None
+    }
     /// Starts a fresh barrier on the connection used for native rendering.
     fn wayland_output_barrier(&self) -> crate::fast::wayland_output::WaylandOutputBarrier {
         crate::fast::wayland_output::unsupported()
@@ -1348,6 +1353,11 @@ pub trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
     }
     fn on_appearance_changed(&self, callback: Box<dyn FnMut()>);
     fn on_button_layout_changed(&self, _callback: Box<dyn FnMut()>) {}
+    fn wayland_surface_observation(
+        &self,
+    ) -> Option<crate::fast::wayland_lifecycle::WaylandSurfaceObservation> {
+        None
+    }
     /// Native layer-shell configure observation, if supported.
     #[doc(hidden)]
     fn layer_surface_configure(&self) -> crate::LayerSurfaceConfigureStatus {

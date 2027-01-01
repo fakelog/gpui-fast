@@ -772,6 +772,11 @@ impl Platform for LinuxPlatform {
     }
 
     #[cfg(feature = "wayland")]
+    fn wayland_connection_observation(&self) -> Option<gpui::WaylandConnectionObservation> {
+        crate::fast::wayland_lifecycle::current(&self.connection.borrow())
+    }
+
+    #[cfg(feature = "wayland")]
     fn wayland_output_barrier(&self) -> gpui::WaylandOutputBarrier {
         crate::fast::wayland_outputs::barrier(&self.connection.borrow())
     }

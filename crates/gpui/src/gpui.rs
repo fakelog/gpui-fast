@@ -167,6 +167,10 @@ pub use fast::presentation::{
 #[doc(hidden)]
 pub use fast::presentation::{FramePresentationRequest, PresentationSurfaceOwner};
 
+#[doc(hidden)]
+pub use fast::wayland_lifecycle::WaylandLifetimeOwner;
+pub use fast::wayland_lifecycle::{WaylandConnectionObservation, WaylandSurfaceObservation};
+
 pub use fast::wayland_output::{
     WaylandOutput, WaylandOutputBarrier, WaylandOutputRevision, WaylandOutputSnapshot,
     WaylandOutputToken,

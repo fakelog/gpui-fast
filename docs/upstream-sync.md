@@ -384,6 +384,11 @@ No application-specific timeline policy belongs here.
   detents, across the platform boundary. `ScrollDelta::pixel_delta_for_viewport`
   lets built-in and custom scroll containers resolve them in their own viewport.
 
+- `App::wayland_connection_observation` and `Window::wayland_surface_observation`
+  observe the existing rendering backend and native root independently of optional
+  protocols. They expose only identity, local liveness and terminal retirement,
+  not native handles, controller/session state, role authority or input readiness.
+
 When the check fails, move the change into a `fast/` module and leave a hook
 behind that names it; use `git diff <import_commit> -- <file>` to see what
 differs.
