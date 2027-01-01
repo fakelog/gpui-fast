@@ -155,6 +155,8 @@ pub use path_builder::*;
 pub(crate) use path_winding::*;
 pub use platform::*;
 
+pub use fast::lawn_display_instance::LawnDisplayInstanceObservation;
+
 #[doc(hidden)]
 pub use fast::layer_surface_configure::LayerSurfaceConfigureOwner;
 pub use fast::layer_surface_configure::{

@@ -28,6 +28,7 @@ wayland = [
     "wayland-client",
     "wayland-cursor",
     "wayland-protocols",
+    "dep:wayland-scanner",
     "wayland-protocols-plasma",
     "wayland-protocols-wlr",
     "filedescriptor",
@@ -92,6 +93,7 @@ wayland-backend = { version = "0.3.15", features = [
     "dlopen",
     "log",
 ], optional = true }
+wayland-scanner = { version = "0.31", optional = true }
 wayland-client = { version = "0.31.11", optional = true }
 wayland-cursor = { version = "0.31.11", optional = true }
 wayland-protocols = { version = "0.32.9", features = [

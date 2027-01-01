@@ -223,6 +223,9 @@ unchanged, and a new entry needs as good a reason.
   in `fast::rounded_clip_scene`; Metal, WGPU and Direct3D evaluate the clip
   stack directly without intermediate render targets.
 - `crates/gpui/Cargo.toml` names this repository and sets `publish = false`.
+- Lawn fork: `App::lawn_display_instance_observation` reads the optional v1
+  public correlation tuple on the actual renderer. It binds no session or role
+  and grants no rights. Absence, ambiguity and loss withdraw the observation.
 - Proposed Lawn fork extension (not accepted upstream):
   `Window::frame_presentation` registers a one-shot receipt
   during authoring; `Window::presentation_surface` identifies the window's current

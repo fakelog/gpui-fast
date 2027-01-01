@@ -386,6 +386,10 @@ pub trait Platform: 'static {
     fn hide_other_apps(&self);
     fn unhide_other_apps(&self);
 
+    /// Current advisory display labels on the active Wayland renderer, if supported.
+    fn lawn_display_instance_observation(&self) -> Option<crate::fast::lawn_display_instance::LawnDisplayInstanceObservation> {
+        None
+    }
     fn displays(&self) -> Vec<Rc<dyn PlatformDisplay>>;
     fn primary_display(&self) -> Option<Rc<dyn PlatformDisplay>>;
     fn wayland_connection_observation(

@@ -11,6 +11,8 @@ pub(crate) mod composition;
 #[cfg(any(feature = "wayland", feature = "x11"))]
 pub(crate) mod popup_host;
 #[cfg(feature = "wayland")]
+pub(crate) mod lawn_display_instance;
+#[cfg(feature = "wayland")]
 pub(crate) mod wayland_connection;
 #[cfg(feature = "wayland")]
 pub(crate) mod wayland_gpu_hint;

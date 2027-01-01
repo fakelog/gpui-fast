@@ -30,6 +30,7 @@ pub(crate) mod glyphs;
 pub(crate) mod input_modality;
 pub(crate) mod interactive_text;
 pub(crate) mod interactivity;
+pub(crate) mod lawn_display_instance;
 pub(crate) mod layer_surface_configure;
 pub(crate) mod layers;
 pub(crate) mod layout;

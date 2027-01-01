@@ -763,6 +763,11 @@ impl Platform for LinuxPlatform {
         log::info!("unhide_other_apps is not implemented on Linux, ignoring the call")
     }
 
+    #[cfg(feature = "wayland")]
+    fn lawn_display_instance_observation(&self) -> Option<gpui::LawnDisplayInstanceObservation> {
+        crate::fast::lawn_display_instance::snapshot(&self.connection.borrow())
+    }
+
     fn primary_display(&self) -> Option<Rc<dyn PlatformDisplay>> {
         self.connection.borrow().primary_display()
     }

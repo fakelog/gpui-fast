@@ -366,6 +366,7 @@ pub(crate) struct WaylandClientState {
     pub(crate) fast_host_lifetime: gpui::WaylandLifetimeOwner,
     serial_tracker: SerialTracker,
     pub(crate) globals: Globals,
+    pub(crate) fast_display_instance: crate::fast::lawn_display_instance::Observer,
     pub(crate) fast_outputs: crate::fast::wayland_outputs::Outputs,
     pub(super) gpu_context: GpuContext,
     pub(super) compositor_gpu: Option<CompositorGpuHint>,
@@ -895,6 +896,7 @@ impl WaylandClientState {
 pub(crate) struct WaylandConnection(
     pub(crate) Rc<RefCell<WaylandClientState>>,
     pub(crate) crate::fast::wayland_lifecycle::ConnectionObservation,
+    pub(crate) crate::fast::lawn_display_instance::Observer,
 );
 
 impl Drop for WaylandConnection {
@@ -1058,6 +1060,7 @@ impl WaylandConnection {
         let foreground_executor = common.borrow().foreground_executor.clone();
         let background_executor = foreground_executor.background_executor();
         let (fast_host_lifetime, fast_host) = crate::fast::wayland_lifecycle::host(&conn);
+        let fast_display_instance = crate::fast::lawn_display_instance::Observer::new(&globals, &qh);
         let globals = Globals::new(
             globals,
             Clone::clone(&fast_host),
@@ -1083,6 +1086,7 @@ impl WaylandConnection {
         let state = Rc::new(RefCell::new(WaylandClientState {
             fast_host_lifetime,
             serial_tracker: SerialTracker::new(),
+            fast_display_instance: Clone::clone(&fast_display_instance),
             fast_outputs: crate::fast::wayland_outputs::Outputs::new(
                 &conn,
                 &output_globals,
@@ -1172,7 +1176,7 @@ impl WaylandConnection {
         }));
 
         // From here on, `Drop` removes whatever was registered if a later step fails.
-        let client = Self(state, fast_host);
+        let client = Self(state, fast_host, fast_display_instance);
         let pointer = WaylandClientStatePtr(Rc::downgrade(&client.0));
 
         client.register_source(
@@ -1568,6 +1572,9 @@ impl Dispatch<wl_registry::WlRegistry, GlobalListContents> for WaylandClientStat
         _: &Connection,
         qh: &QueueHandle<Self>,
     ) {
+        if crate::fast::lawn_display_instance::registry_event(this, registry, &event, qh) {
+            return;
+        }
         let client = this.get_client();
         let fast_retired;
         let mut state = client.borrow_mut();
