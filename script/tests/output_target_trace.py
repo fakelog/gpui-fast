@@ -23,6 +23,7 @@ class Binding:
     name: str = ""
     named: int = -1
     done: int = -1
+    first_named_done: int = -1
     removed: int = -1
 
 
@@ -57,10 +58,14 @@ def check(raw):
                 bound[m[5]] = Binding(announced[m[2]], m[5], n)
         if m := re.search(r'wl_output#(\d+)\.name\("([^"]+)"\)', line):
             if b := bound.get(m[1]):
-                b.name, b.named = m[2], n
+                need(not b.name or b.name == m[2], "literal name changed on a live binding")
+                if b.named < 0:
+                    b.name, b.named = m[2], n
         if m := re.search(r"wl_output#(\d+)\.done\(\)", line):
             if b := bound.get(m[1]):
                 b.done = n
+                if b.named >= 0 and b.first_named_done < 0:
+                    b.first_named_done = n
         if m := re.search(r"wl_registry#(\d+)\.global_remove\((\d+)\)", line):
             if m[1] == registry and (global_event := announced.pop(m[2], None)) is not None:
                 for b in list(bound.values()):
@@ -115,8 +120,13 @@ def check(raw):
     begin, end = markers["late-begin"], markers["late-end"]
     need(begin < b.bound < b.named < end, "not a late-bound output")
     late = [(sent, ack) for sent, ack in syncs if begin < sent < end and ack and ack < end]
-    need(any(s1 < b.bound < s2 and ack1 < s2 for s1, ack1 in late for s2, _ in late),
-         "no second acknowledged sync after the late bind")
+    # libwayland can log ack1 while filling the Rust event queue, before Rust
+    # dispatches the earlier registry.global and emits bind. Both must precede
+    # sync2; ordering bind vs the C-level ack1 print is not guaranteed.
+    need(any(s1 < b.announced < ack1 < s2 < ack2 and b.announced <= b.bound < s2
+             and b.named < b.first_named_done < ack2
+             for s1, ack1 in late for s2, ack2 in late),
+         "late global was not bound and completed across two acknowledged syncs")
     print("PASS exact native targets: late bind/name/done, stale revision, removal and same-name replacement")
 
 

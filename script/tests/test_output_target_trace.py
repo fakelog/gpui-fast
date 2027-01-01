@@ -44,12 +44,18 @@ class ValidatorControls(unittest.TestCase):
     def test_protocol_object_number_can_be_reused(self):
         check(TRACE.replace("#", "@").splitlines())
 
+    def test_raw_ack_may_precede_rust_dispatch_of_the_earlier_announcement(self):
+        announcement, rest = LATE_BIND.split("\n", 1)
+        reordered = (announcement + "\nwl_callback#23.done(7)\n" + rest)
+        check(TRACE.replace(LATE_BIND + "\nwl_callback#23.done(7)", reordered).splitlines())
+
     def test_rejects_false_witnesses(self):
         for old, new in [
             (role("second", "wl_output#21"), role("second", "null")),
             (role("second", "wl_output#21"), role("second", "wl_output#20")),
             ("GPUI-PRESENTED (output=Some(DisplayId(21)))", "GPUI-PRESENTED (output=None)"),
             ("GPUI-PRESENTED (output=Some(DisplayId(21)))", "GPUI-PRESENTED (output=Some(DisplayId(20)))"),
+            (LATE_BIND + "\nwl_callback#23.done(7)", "wl_callback#23.done(7)\n" + LATE_BIND),
             (SYNC, ''),
             ('wl_callback#24.done(9)', ''),
             (LATE_BIND, LATE_BIND.replace('wl_output#21.done()', '')),
@@ -59,6 +65,11 @@ class ValidatorControls(unittest.TestCase):
         ]:
             with self.subTest(old=old, new=new), self.assertRaises(ValueError):
                 check(TRACE.replace(old, new).splitlines())
+
+    def test_done_after_barrier_is_not_evidence(self):
+        trace = TRACE.replace(LATE_BIND, LATE_BIND.removesuffix("\nwl_output#21.done()"))
+        with self.assertRaises(ValueError):
+            check(trace.replace("GPUI-OUTPUT late-end", "GPUI-OUTPUT late-end\nwl_output#21.done()").splitlines())
 
 
 if __name__ == "__main__":
