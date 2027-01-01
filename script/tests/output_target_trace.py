@@ -114,7 +114,7 @@ def check(raw):
     need(markers.keys() == {"late-begin", "late-end", "finished"}, "missing probe stage")
     need(rejects == ["old-revision", "removed", "reused"] and not inflight_reject, "missing stale checks")
     a, b, c = (observed[k] for k in ("first", "second", "replacement"))
-    need((a.name, b.name, c.name) == ("HEADLESS-1", "HEADLESS-2", "HEADLESS-2"), "wrong output names")
+    need(a.name != b.name and c.name == b.name, "expected two literal names and same-name replacement")
     need(b is not c and requested["second"] < b.removed < c.announced <= c.bound
          and a.removed < 0, "no genuine remove / same-name re-add")
     begin, end = markers["late-begin"], markers["late-end"]
@@ -127,7 +127,7 @@ def check(raw):
              and b.named < b.first_named_done < ack2
              for s1, ack1 in late for s2, ack2 in late),
          "late global was not bound and completed across two acknowledged syncs")
-    print("PASS exact native targets: late bind/name/done, stale revision, removal and same-name replacement")
+    print(f"PASS exact native targets {a.name}, {b.name}: late bind/name/done, stale revision, remove/re-add")
 
 
 if __name__ == "__main__":

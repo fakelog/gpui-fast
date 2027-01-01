@@ -21,7 +21,7 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 unset WAYLAND_DISPLAY DISPLAY SWAYSOCK WAYLAND_SOCKET
 export WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_HEADLESS_OUTPUTS=1 WLR_LIBINPUT_NO_DEVICES=1
-printf '%s\n' 'xwayland disable' 'output * resolution 800x600' 'output HEADLESS-2 resolution 960x640 scale 2 transform 90' 'seat seat0 fallback true' > "$runtime/config"
+printf '%s\n' 'xwayland disable' 'output * resolution 800x600' 'seat seat0 fallback true' > "$runtime/config"
 sway -c "$runtime/config" > "$runtime/sway.log" 2>&1 & sway_pid=$!
 for ((i=0; i<150; i++)); do
   if ! kill -0 "$sway_pid" 2>/dev/null; then cat "$runtime/sway.log" >&2; exit 1; fi

@@ -24,14 +24,19 @@ fn lookup<'a>(snapshot: &'a WaylandOutputSnapshot, name: &str) -> Result<&'a Way
 
 // Synchronous deliberately: the GPUI event loop must NOT process the hotplug
 // until the caller requests the barrier. Executed only against the test socket.
-fn fixture(step: &str) -> Result<()> {
+fn fixture(step: &str, first: &str, second: Option<&str>) -> Result<String> {
     let script =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../script/tests/headless_output_fixture.py");
+    let run = Command::new(script)
+        .args([step, first])
+        .args(second)
+        .output()?;
     ensure!(
-        Command::new(script).arg(step).status()?.success(),
-        "fixture: {step}"
+        run.status.success(),
+        "fixture: {step}: {}",
+        String::from_utf8_lossy(&run.stderr)
     );
-    Ok(())
+    Ok(String::from_utf8(run.stdout)?.trim().to_owned())
 }
 
 async fn rejected(
@@ -84,31 +89,31 @@ pub(super) async fn verify(cx: &mut AsyncApp) -> Result<()> {
         first.outputs.len() == 1,
         "fixture did not start with one output"
     );
-    let a = lookup(&first, "HEADLESS-1")?;
+    let a = &first.outputs[0];
 
     eprintln!("GPUI-OUTPUT late-begin");
-    fixture("add")?;
+    let second_name = fixture("add", &a.name, None)?;
     let pair = cx.update(|cx| cx.wayland_output_barrier()).await?;
     eprintln!("GPUI-OUTPUT late-end");
     ensure!(pair.outputs.len() == 2, "new output missing after barrier");
-    let first_again = lookup(&pair, "HEADLESS-1")?;
-    let b = lookup(&pair, "HEADLESS-2")?;
+    let first_again = lookup(&pair, &a.name)?;
+    let b = lookup(&pair, &second_name)?;
     ensure!(a.target == first_again.target && a.target != b.target);
-    // HEADLESS-1 is still live, but its old snapshot must not create a role.
+    // The original output is still live, but its old snapshot must not create a role.
     ensure!(!first.revision.is_current() && a.target.is_live());
     rejected(cx, "old-revision", a, &first.revision).await?;
     show(cx, "first", first_again, &pair.revision).await?;
     show(cx, "second", b, &pair.revision).await?;
 
-    fixture("remove")?;
+    fixture("remove", &a.name, Some(&second_name))?;
     let removed = cx.update(|cx| cx.wayland_output_barrier()).await?;
-    ensure!(removed.outputs.len() == 1 && lookup(&removed, "HEADLESS-1")?.target == a.target);
+    ensure!(removed.outputs.len() == 1 && lookup(&removed, &a.name)?.target == a.target);
     ensure!(!b.target.is_live());
     rejected(cx, "removed", b, &removed.revision).await?;
 
-    fixture("restore")?;
+    fixture("restore", &a.name, Some(&second_name))?;
     let restored = cx.update(|cx| cx.wayland_output_barrier()).await?;
-    let replacement = lookup(&restored, "HEADLESS-2")?;
+    let replacement = lookup(&restored, &second_name)?;
     ensure!(restored.outputs.len() == 2 && b.target != replacement.target);
     // Pass the NEW revision, not the old one: it must be the old output
     // incarnation itself that is rejected, even if its name is back.
