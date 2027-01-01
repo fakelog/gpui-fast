@@ -388,6 +388,23 @@ pub trait Platform: 'static {
 
     fn displays(&self) -> Vec<Rc<dyn PlatformDisplay>>;
     fn primary_display(&self) -> Option<Rc<dyn PlatformDisplay>>;
+    /// Starts a fresh barrier on the connection used for native rendering.
+    fn wayland_output_barrier(&self) -> crate::fast::wayland_output::WaylandOutputBarrier {
+        crate::fast::wayland_output::unsupported()
+    }
+    /// Current local inventory stamp. Not a settled snapshot or a compositor epoch.
+    fn wayland_output_revision(
+        &self,
+    ) -> Option<crate::fast::wayland_output::WaylandOutputRevision> {
+        None
+    }
+    /// Resolves only a ready binding owned by this platform at this instant.
+    fn resolve_wayland_output(
+        &self,
+        _token: &crate::fast::wayland_output::WaylandOutputToken,
+    ) -> Option<DisplayId> {
+        None
+    }
     /// Registers the callback invoked when displays may have been added or
     /// removed, or a display's properties may have changed. GPUI rereads
     /// [`Self::displays`] to find out what changed, so calls may be spurious.

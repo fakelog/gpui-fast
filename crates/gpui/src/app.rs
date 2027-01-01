@@ -1069,7 +1069,7 @@ pub struct App {
     pub(crate) accessibility_force_disabled: bool,
     pending_updates: usize,
     quit_mode: QuitMode,
-    quitting: bool,
+    pub(crate) quitting: bool,
 
     // We need to ensure the leak detector drops last, after all tasks, callbacks and things have been dropped.
     // Otherwise it may report false positives.
@@ -1777,17 +1777,7 @@ impl App {
         options: crate::WindowOptions,
         build_root_view: impl FnOnce(&mut Window, &mut App) -> Entity<V> + 'static,
     ) -> Task<anyhow::Result<WindowHandle<V>>> {
-        if self.quitting {
-            return Task::ready(Err(anyhow::anyhow!("app is quitting")));
-        }
-        self.spawn(async move |cx: &mut AsyncApp| {
-            cx.update(|cx| {
-                if cx.quitting {
-                    anyhow::bail!("app is quitting");
-                }
-                cx.open_window_sync(options, build_root_view)
-            })
-        })
+        crate::fast::wayland_output::schedule_open(self, move |_| Ok(options), build_root_view)
     }
 
     pub(crate) fn open_window_sync<V: 'static + Render>(

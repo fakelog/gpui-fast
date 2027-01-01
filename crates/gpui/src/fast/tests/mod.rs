@@ -38,4 +38,5 @@ mod text_shaping;
 mod tooltip;
 mod tracked_entities;
 mod truncation;
+mod wayland_output;
 mod wheel_notifies;

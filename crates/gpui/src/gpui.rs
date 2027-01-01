@@ -161,6 +161,13 @@ pub use fast::presentation::{
 #[doc(hidden)]
 pub use fast::presentation::{FramePresentationRequest, PresentationSurfaceOwner};
 
+pub use fast::wayland_output::{
+    WaylandOutput, WaylandOutputBarrier, WaylandOutputRevision, WaylandOutputSnapshot,
+    WaylandOutputToken,
+};
+#[doc(hidden)]
+pub use fast::wayland_output::{WaylandOutputOwner, WaylandOutputRevisionOwner};
+
 pub use profiler::*;
 pub use refineable::*;
 pub use scene::*;
