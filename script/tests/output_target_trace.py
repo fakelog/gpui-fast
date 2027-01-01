@@ -100,7 +100,9 @@ def check(raw):
         if m := LAYER.search(line):
             need(inflight_reject is None, "rejected request created a native role")
             label = m[3].removeprefix("gpui-output-")
-            if label != "auto":
+            if label == "auto":
+                need(m[2] in {"nil", "null"}, "auto: expected compositor-selected output")
+            else:
                 output = re.fullmatch(r"wl_output#(\d+)", m[2])
                 need(output and bound.get(output[1]) is observed.get(label)
                      and label in observed, f"{label}: wrong wl_output or null fallback")

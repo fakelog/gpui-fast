@@ -63,6 +63,12 @@ class ValidatorControls(unittest.TestCase):
         reordered = (announcement + "\nwl_callback#23.done(7)\n" + rest)
         check(TRACE.replace(LATE_BIND + "\nwl_callback#23.done(7)", reordered).splitlines())
 
+    def test_auto_role_requires_compositor_selected_output(self):
+        check(TRACE.replace(role("auto", "null"), role("auto", "nil")).splitlines())
+        for explicit in ("wl_output#20", "wl_output#21"):
+            with self.subTest(output=explicit), self.assertRaises(ValueError):
+                check(TRACE.replace(role("auto", "null"), role("auto", explicit)).splitlines())
+
     def test_rejects_false_witnesses(self):
         for old, new in [
             (role("second", "wl_output#21"), role("second", "null")),
