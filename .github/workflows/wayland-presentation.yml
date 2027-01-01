@@ -9,7 +9,7 @@ on:
       - "script/tests/**"
       - ".github/workflows/wayland-presentation.yml"
   push:
-    branches: [feature/presentation-feedback-0.1.24]
+    branches: [feature/presentation-feedback-0.1.24, feature/live-output-inventory-0.1.24]
 permissions:
   contents: read
 jobs:
