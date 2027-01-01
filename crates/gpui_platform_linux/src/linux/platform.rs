@@ -664,6 +664,9 @@ impl Platform for LinuxPlatform {
             .run(None, &mut (), |_| self.apply_pending_mode())
             .log_err();
 
+        #[cfg(feature = "wayland")]
+        crate::fast::wayland_outputs::loop_ended(&self.connection);
+
         let quit = self.with_common(|common| common.callbacks.quit.take());
         if let Some(mut fun) = quit {
             fun();
@@ -766,6 +769,21 @@ impl Platform for LinuxPlatform {
 
     fn displays(&self) -> Vec<Rc<dyn PlatformDisplay>> {
         self.connection.borrow().displays()
+    }
+
+    #[cfg(feature = "wayland")]
+    fn wayland_output_barrier(&self) -> gpui::WaylandOutputBarrier {
+        crate::fast::wayland_outputs::barrier(&self.connection.borrow())
+    }
+
+    #[cfg(feature = "wayland")]
+    fn wayland_output_revision(&self) -> Option<gpui::WaylandOutputRevision> {
+        crate::fast::wayland_outputs::revision(&self.connection.borrow())
+    }
+
+    #[cfg(feature = "wayland")]
+    fn resolve_wayland_output(&self, token: &gpui::WaylandOutputToken) -> Option<gpui::DisplayId> {
+        crate::fast::wayland_outputs::resolve(&self.connection.borrow(), token)
     }
 
     fn on_displays_changed(&self, callback: Box<dyn FnMut()>) {

@@ -364,7 +364,8 @@ pub(crate) struct Output {
 
 pub(crate) struct WaylandClientState {
     serial_tracker: SerialTracker,
-    globals: Globals,
+    pub(crate) globals: Globals,
+    pub(crate) fast_outputs: crate::fast::wayland_outputs::Outputs,
     pub(super) gpu_context: GpuContext,
     pub(super) compositor_gpu: Option<CompositorGpuHint>,
     wl_seat: wl_seat::WlSeat, // TODO: Multi seat support
@@ -890,10 +891,11 @@ impl WaylandClientState {
 /// A connection to the Wayland compositor.
 ///
 /// Not `Clone`: dropping it tears down the connection and its event-loop sources.
-pub(crate) struct WaylandConnection(Rc<RefCell<WaylandClientState>>);
+pub(crate) struct WaylandConnection(pub(crate) Rc<RefCell<WaylandClientState>>);
 
 impl Drop for WaylandConnection {
     fn drop(&mut self) {
+        crate::fast::wayland_outputs::retire(self);
         let (loop_handle, registrations) = {
             let mut state = self.0.borrow_mut();
             (
@@ -1073,6 +1075,11 @@ impl WaylandConnection {
 
         let state = Rc::new(RefCell::new(WaylandClientState {
             serial_tracker: SerialTracker::new(),
+            fast_outputs: crate::fast::wayland_outputs::Outputs::new(
+                &conn,
+                &output_globals,
+                &wl_outputs,
+            ),
             globals,
             gpu_context,
             compositor_gpu,
@@ -1616,6 +1623,7 @@ impl Dispatch<wl_registry::WlRegistry, GlobalListContents> for WaylandClientStat
         qh: &QueueHandle<Self>,
     ) {
         let client = this.get_client();
+        let fast_retired;
         let mut state = client.borrow_mut();
 
         match event {
@@ -1640,20 +1648,28 @@ impl Dispatch<wl_registry::WlRegistry, GlobalListContents> for WaylandClientStat
                 }
                 "wl_output" => {
                     let Ok(version) = wl_output_version(version) else {
+                        fast_retired =
+                            crate::fast::wayland_outputs::unsupported(&mut state, name, version);
+                        drop(state);
+                        drop(fast_retired);
                         log::error!("ignoring wl_output below the required version");
                         return;
                     };
                     let output = registry.bind::<wl_output::WlOutput, _, _>(name, version, qh, ());
+                    fast_retired = crate::fast::wayland_outputs::bound(&mut state, name, &output);
 
                     state
                         .in_progress_outputs
                         .insert(output.id(), InProgressOutput::default());
                     state.output_globals.insert(name, output.id());
                     state.wl_outputs.insert(output.id(), output);
+                    drop(state);
+                    drop(fast_retired);
                 }
                 _ => {}
             },
             wl_registry::Event::GlobalRemove { name } => {
+                fast_retired = crate::fast::wayland_outputs::removed(&mut state, name);
                 let Some(id) = state.output_globals.remove(&name) else {
                     return;
                 };
@@ -1666,6 +1682,7 @@ impl Dispatch<wl_registry::WlRegistry, GlobalListContents> for WaylandClientStat
                 }
                 if was_complete {
                     drop(state);
+                    drop(fast_retired);
                     this.report_displays_changed();
                 }
             }
@@ -1762,8 +1779,10 @@ impl Dispatch<wl_output::WlOutput, ()> for WaylandClientStatePtr {
         _: &QueueHandle<Self>,
     ) {
         let client = this.get_client();
+        let fast_retired;
         let mut state = client.borrow_mut();
 
+        fast_retired = crate::fast::wayland_outputs::event(&mut state, output, &event);
         let Some(in_progress_output) = state.in_progress_outputs.get_mut(&output.id()) else {
             return;
         };
@@ -1804,6 +1823,7 @@ impl Dispatch<wl_output::WlOutput, ()> for WaylandClientStatePtr {
                 state.outputs.insert(id.clone(), complete.clone());
                 let windows = state.windows.values().cloned().collect::<Vec<_>>();
                 drop(state);
+                drop(fast_retired);
                 for window in windows {
                     window.handle_output_changed(&id, &complete);
                 }
