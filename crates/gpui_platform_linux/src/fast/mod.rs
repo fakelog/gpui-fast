@@ -13,6 +13,8 @@ pub(crate) mod popup_host;
 #[cfg(feature = "wayland")]
 pub(crate) mod wayland_connection;
 #[cfg(feature = "wayland")]
+pub(crate) mod wayland_gpu_hint;
+#[cfg(feature = "wayland")]
 pub(crate) mod wayland_layer_output;
 #[cfg(feature = "wayland")]
 pub(crate) mod wayland_lifecycle;

@@ -111,9 +111,6 @@ use gpui::{
     WindowParams, point, px, size,
 };
 use gpui_renderer_wgpu::{CompositorGpuHint, GpuContext};
-use wayland_protocols::wp::linux_dmabuf::zv1::client::{
-    zwp_linux_dmabuf_feedback_v1, zwp_linux_dmabuf_v1,
-};
 
 /// Used to convert evdev scancode to xkb scancode
 const MIN_KEYCODE: u32 = 8;
@@ -1051,7 +1048,8 @@ impl WaylandConnection {
             Ok(())
         })?;
 
-        let compositor_gpu = detect_compositor_gpu();
+        let fast_gpu_hint = crate::fast::wayland_gpu_hint::request(&globals, &qh);
+        let compositor_gpu = None;
         let gpu_context = Rc::new(RefCell::new(None));
 
         let (frame_ping, frame_ping_source) =
@@ -1256,8 +1254,10 @@ impl WaylandConnection {
         let mut pointer = pointer;
         event_queue
             .roundtrip(&mut pointer)
-            .context("failed to receive initial Wayland state")
-            .log_err();
+            .context("failed to receive initial Wayland state")?;
+        client.0.borrow_mut().compositor_gpu =
+            crate::fast::wayland_gpu_hint::finish(fast_gpu_hint, &conn)?
+                .and_then(crate::linux::compositor_gpu_hint_from_dev_t);
 
         client.register_source(
             crate::fast::wayland_connection::insert_source(&handle, conn, event_queue, pointer),
@@ -1557,70 +1557,6 @@ impl WaylandConnection {
         let active_window = client_state.keyboard_focused_window.as_ref();
         inner(active_window.map(|aw| aw.surface()))
     }
-}
-
-struct DmabufProbeState {
-    device: Option<u64>,
-}
-
-impl Dispatch<wl_registry::WlRegistry, GlobalListContents> for DmabufProbeState {
-    fn event(
-        _: &mut Self,
-        _: &wl_registry::WlRegistry,
-        _: wl_registry::Event,
-        _: &GlobalListContents,
-        _: &Connection,
-        _: &QueueHandle<Self>,
-    ) {
-    }
-}
-
-impl Dispatch<zwp_linux_dmabuf_v1::ZwpLinuxDmabufV1, ()> for DmabufProbeState {
-    fn event(
-        _: &mut Self,
-        _: &zwp_linux_dmabuf_v1::ZwpLinuxDmabufV1,
-        _: zwp_linux_dmabuf_v1::Event,
-        _: &(),
-        _: &Connection,
-        _: &QueueHandle<Self>,
-    ) {
-    }
-}
-
-impl Dispatch<zwp_linux_dmabuf_feedback_v1::ZwpLinuxDmabufFeedbackV1, ()> for DmabufProbeState {
-    fn event(
-        state: &mut Self,
-        _: &zwp_linux_dmabuf_feedback_v1::ZwpLinuxDmabufFeedbackV1,
-        event: zwp_linux_dmabuf_feedback_v1::Event,
-        _: &(),
-        _: &Connection,
-        _: &QueueHandle<Self>,
-    ) {
-        if let zwp_linux_dmabuf_feedback_v1::Event::MainDevice { device } = event {
-            if let Ok(bytes) = <[u8; 8]>::try_from(device.as_slice()) {
-                state.device = Some(u64::from_ne_bytes(bytes));
-            }
-        }
-    }
-}
-
-fn detect_compositor_gpu() -> Option<CompositorGpuHint> {
-    let connection = Connection::connect_to_env().ok()?;
-    let (globals, mut event_queue) = registry_queue_init::<DmabufProbeState>(&connection).ok()?;
-    let queue_handle = event_queue.handle();
-
-    let dmabuf: zwp_linux_dmabuf_v1::ZwpLinuxDmabufV1 =
-        globals.bind(&queue_handle, 4..=4, ()).ok()?;
-    let feedback = dmabuf.get_default_feedback(&queue_handle, ());
-
-    let mut state = DmabufProbeState { device: None };
-
-    event_queue.roundtrip(&mut state).ok()?;
-
-    feedback.destroy();
-    dmabuf.destroy();
-
-    crate::linux::compositor_gpu_hint_from_dev_t(state.device?)
 }
 
 impl Dispatch<wl_registry::WlRegistry, GlobalListContents> for WaylandClientStatePtr {
