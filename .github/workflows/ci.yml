@@ -52,6 +52,18 @@ jobs:
         if: runner.os == 'Linux'
         run: cargo test -p gpui_platform_linux fast::composition -- --nocapture
 
+      - name: Test required Wayland layer output selection
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -o pipefail
+          log=$(mktemp)
+          cargo test -p gpui_platform_linux --lib \
+            fast::wayland_layer_output::tests::removed_explicit_layer_output_is_an_error_not_null \
+            -- --exact | tee "$log"
+          grep -Fx 'test fast::wayland_layer_output::tests::removed_explicit_layer_output_is_an_error_not_null ... ok' "$log"
+          grep -F 'test result: ok. 1 passed; 0 failed; 0 ignored;' "$log"
+
       - name: Test composition on Metal
         if: runner.os == 'macOS'
         run: cargo test -p gpui_platform_macos fast::composition -- --nocapture
